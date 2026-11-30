@@ -99,6 +99,16 @@ abstract class ConfigurableWidget : GlanceAppWidget() {
             val stateDefinition = PreferencesGlanceStateDefinition
             val stored = getAppWidgetState(context, stateDefinition, id)
             val config = WidgetConfigCodec.read(stored, defaults)
+            // First activation of a museum source has no painting yet. Queue a one-shot fetch
+            // (deduplicated by WorkManager) instead of blocking this render on a network call.
+            if (config.artSource != dev.easonhuang.garpulse.data.ArtworkSource.NONE && config.artPath == null) {
+                // Backfill immediately so an already-placed widget without a painting (e.g. one
+                // configured before this fix) does not wait for the periodic worker's first run.
+                ArtworkScheduler.ensureFirstFetch(context)
+                // ensureScheduled uses UPDATE: the periodic work's initial run fetches the first
+                // painting, and re-calling it on each frame cannot stack up duplicate jobs.
+                ArtworkScheduler.ensureScheduled(context)
+            }
             val cached = WidgetConfigCodec.decodeSnapshots(stored[WidgetPrefs.SNAPSHOTS])
             val lastRead = stored[WidgetPrefs.LAST_READ_AT] ?: 0L
             val cacheCoversMetrics = cached.map { it.metricKey } == config.metrics.map { it.key }
@@ -208,20 +218,50 @@ internal fun ConfigurableWidgetContent() {
     val size = LocalSize.current
     val density = context.resources.displayMetrics.density
 
+    // A fetched painting wins over the user's own picture; when no painting is available yet
+    // we fall back to the manually picked one, so enabling a source never leaves a blank widget.
+    val backgroundPath = config.artPath ?: config.imagePath
+    // FIT shows the whole painting with letterbox margins; leaving the widget's own background
+    // painted there would show a coloured frame, so FIT uses a fully transparent backdrop and
+    // lets the desktop show through. CROP/BLUR keep the configured background (BLUR's backdrop
+    // already fills every pixel, CROP has no margins).
+    val rootBackground = if (config.artFitMode == dev.easonhuang.garpulse.data.ArtworkFitMode.FIT &&
+        (config.artPath != null || config.imagePath != null)
+    ) Color.Transparent else config.effectiveBackground
     val rootModifier = GlanceModifier
         .fillMaxSize()
-        .background(ColorProvider(config.effectiveBackground))
+        .background(ColorProvider(rootBackground))
         .cornerRadius(24.dp)
-
     val imageBitmap = WidgetImageStore
-        .load(config.imagePath, maxDimension = (size.width.value * density).toInt().coerceAtLeast(360))
+        .load(backgroundPath, maxDimension = (size.width.value * density).toInt().coerceAtLeast(360))
         .let { loaded -> loaded?.let { WidgetImageStore.withAlpha(it, config.imageAlpha) } }
+    // How the painting fills the tile is a user choice: CROP slices the excess, FIT shows the
+    // whole artwork against the widget background, BLUR layers it over a down-sampled copy of
+    // itself. Only BLUR needs a backdrop; its softness maps strength 0..100 onto a small edge,
+    // with higher strength producing a smaller (softer when stretched) sample.
+    val fitMode = config.artFitMode
+    val backdropBitmap = if (fitMode == dev.easonhuang.garpulse.data.ArtworkFitMode.BLUR) {
+        val edge = (220 - config.artBlurStrength.coerceIn(0, 100) * 2).coerceIn(16, 220)
+        WidgetImageStore.load(backgroundPath, maxDimension = edge)
+            ?.let { WidgetImageStore.withAlpha(it, config.imageAlpha) }
+    } else null
+    val contentScale = when (fitMode) {
+        dev.easonhuang.garpulse.data.ArtworkFitMode.CROP -> ContentScale.Crop
+        dev.easonhuang.garpulse.data.ArtworkFitMode.FIT -> ContentScale.Fit
+        dev.easonhuang.garpulse.data.ArtworkFitMode.BLUR -> ContentScale.Fit
+    }
     // When there is no data yet (fresh placement, missing permissions), the widget as a whole
     // opens the app instead of being a dead surface — "Tap to connect" must be tappable.
     val globalTap = if (states.isEmpty())
         actionStartActivity(Intent(context, MainActivity::class.java))
     else
         widgetTapActionOrNull(config.tapFor(config.metrics.firstOrNull()?.key.orEmpty()), null)
+    // Tapping the picture opens a fullscreen viewer. Metric cells carry their own clickable and
+    // therefore keep priority over this background action; the caption strip swaps paintings.
+    val viewerPath = config.artPath ?: config.imagePath
+    val viewerTap = viewerPath?.let { path ->
+        actionStartActivity(ArtworkViewerActivity.launchIntent(context, path, config.artDetail))
+    }
 
     // Unified layering: the picture is ALWAYS a full-bleed background. With no metrics it is the
     // whole widget (a photo tile); with metrics their cards float on top. This is one model, so a
@@ -229,15 +269,57 @@ internal fun ConfigurableWidgetContent() {
     // The refresh strip spans the FULL height and overlays the content instead of stealing width.
     Box(modifier = rootModifier) {
         var contentModifier = GlanceModifier.fillMaxSize()
-        if (globalTap != null) contentModifier = contentModifier.clickable(globalTap)
+        if (viewerTap != null) contentModifier = contentModifier.clickable(viewerTap)
+        else if (globalTap != null) contentModifier = contentModifier.clickable(globalTap)
         Box(modifier = contentModifier) {
             if (imageBitmap != null) {
+                if (backdropBitmap != null) {
+                    Image(
+                        provider = ImageProvider(backdropBitmap),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = GlanceModifier.fillMaxSize(),
+                    )
+                }
                 Image(
                     provider = ImageProvider(imageBitmap),
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                    contentScale = contentScale,
                     modifier = GlanceModifier.fillMaxSize(),
                 )
+            }
+            // Painting caption doubles as the "next painting" button. It only appears when a
+            // museum source is enabled and a caption has been resolved, so manual pictures and
+            // freshly-enabled-but-not-yet-fetched sources keep the original full-bleed look.
+            if (config.artSource != dev.easonhuang.garpulse.data.ArtworkSource.NONE &&
+                config.artCaption.isNotBlank() && config.artShowCaption
+            ) {
+                // On a 1x1/2x2 tile an 11sp caption eats most of the painting; shrink it.
+                val compactCaption = size.width.value < 160f
+                // A full-size, non-interactive layer that only positions its child; otherwise a
+                // Box child would start at the top and cover the metric cards.
+                Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .background(ColorProvider(Color(0x99000000)))
+                            .padding(
+                                horizontal = if (compactCaption) 4.dp else 8.dp,
+                                vertical = if (compactCaption) 2.dp else 4.dp,
+                            )
+                            .clickable(actionRunCallback<ArtworkNextCallback>()),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = config.artCaption,
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = ColorProvider(Color.White),
+                                fontSize = if (compactCaption) 9.sp else 11.sp,
+                            ),
+                        )
+                    }
+                }
             }
             if (states.isEmpty()) {
                 // No metrics: show the picture alone, or a friendly prompt when nothing is set.

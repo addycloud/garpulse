@@ -83,12 +83,19 @@ fun WidgetPreviewCard(
     height: Dp,
     onAddImage: (() -> Unit)? = null,
 ) {
-    val imageBitmap = WidgetImageStore.load(config.imagePath, maxDimension = 720)
+    // Mirror the real widget: fetched artwork takes precedence over a manually picked picture.
+    val backgroundPath = config.artPath ?: config.imagePath
+    val imageBitmap = WidgetImageStore.load(backgroundPath, maxDimension = 720)
+    // Match the real widget: FIT leaves letterbox margins transparent so the desktop shows
+    // through; every other mode keeps the configured background.
+    val previewBackground = if (config.artFitMode == dev.easonhuang.garpulse.data.ArtworkFitMode.FIT &&
+        imageBitmap != null
+    ) Color.Transparent else config.effectiveBackground
     Box(
         Modifier
             .size(width, height)
             .clip(RoundedCornerShape(20.dp))
-            .background(config.effectiveBackground)
+            .background(previewBackground)
             .then(if (onAddImage != null && imageBitmap == null) Modifier.clickable { onAddImage() } else Modifier),
     ) {
         // Same stacking as the real widget: the picture is a full-bleed background, metric cards
@@ -100,7 +107,10 @@ fun WidgetPreviewCard(
                 Image(
                     bitmap = imageBitmap.asImageBitmap(),
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                    contentScale = when (config.artFitMode) {
+                        dev.easonhuang.garpulse.data.ArtworkFitMode.CROP -> ContentScale.Crop
+                        else -> ContentScale.Fit
+                    },
                     alpha = config.imageAlpha,
                     modifier = Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(14.dp)),
                 )

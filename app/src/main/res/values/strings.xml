@@ -624,4 +624,73 @@
 
     <!-- Update permission prompt -->
     <string name="update_permission_needed">Please allow installing unknown apps in system settings</string>
+
+    <!-- Daily artwork widget -->
+    <string name="art_section_title">Daily artwork</string>
+    <string name="art_source_label">Artwork source</string>
+    <string name="art_source_none">None (use my picture)</string>
+    <string name="art_source_chicago">Art Institute of Chicago</string>
+    <string name="art_source_met">The Met</string>
+    <string name="art_source_cleveland">Cleveland Museum of Art</string>
+    <string name="art_source_harvard">Harvard Art Museums</string>
+    <string name="art_source_smithsonian">Smithsonian Open Access</string>
+    <string name="art_source_custom">Custom URL</string>
+    <string name="art_custom_url_hint">Image URL or JSON endpoint</string>
+    <string name="art_api_key_hint">Free API key for this source</string>
+    <string name="art_refresh_label">Refresh every</string>
+    <string name="art_refresh_15m">15 minutes</string>
+    <string name="art_refresh_1h">1 hour</string>
+    <string name="art_refresh_6h">6 hours</string>
+    <string name="art_refresh_12h">12 hours</string>
+    <string name="art_refresh_24h">24 hours</string>
+    <string name="art_show_caption">Show caption strip on widget</string>
+    <string name="art_next">Next painting</string>
+    <string name="art_fetching">Fetching a painting…</string>
+    <string name="art_hint">Pick a source, then tap \"Fetch painting\" to load one now. Tap the painting on the widget to view it fullscreen with details; tap the caption strip for the next one. A slow request can be stopped so you can switch sources.</string>
+    <string name="art_status_none">No painting fetched yet</string>
+    <string name="art_status_ready">Painting ready</string>
+    <string name="art_help_title">Daily artwork</string>
+    <string-array name="help_artwork">
+        <item>Pick a museum source and a painting is fetched automatically and cached on your device.</item>
+        <item>Chicago, The Met and Cleveland need no key. Harvard and Smithsonian use a free key you supply.</item>
+        <item>Custom URL accepts a direct image link or a JSON endpoint with an image field.</item>
+        <item>Tap the painting to zoom in and read its details; tap the caption strip for the next painting.</item>
+        <item>Refresh frequency is per widget and cannot be shorter than 15 minutes.</item>
+    </string-array>
+    <string name="art_viewer_title">Artwork</string>
+    <string name="art_viewer_close">Close</string>
+    <string name="art_viewer_loading">Loading painting…</string>
+    <string name="art_viewer_more">Details</string>
+    <string name="art_viewer_hide">Hide</string>
+    <string name="art_viewer_no_description">No description available for this painting.</string>
+    <string name="art_viewer_open_source">View at museum</string>
+    <string name="art_viewer_zoom_hint">Pinch to zoom · double-tap to reset</string>
+    <string name="art_viewer_save">Save to gallery</string>
+    <string name="art_viewer_saved">Saved to Pictures/GarPulse</string>
+    <string name="art_viewer_save_failed">Could not save the image</string>
+    <string name="art_fetch">Fetch painting</string>
+    <string name="art_fetch_again">Fetch another</string>
+    <string name="art_fetch_stop">Stop</string>
+    <string name="art_fetch_success">Painting fetched and ready to save</string>
+    <string name="art_fetch_failed">Could not fetch. Check your connection or try another source.</string>
+    <string name="art_fetch_stopped">Fetch stopped</string>
+    <string name="art_key_link_harvard">Get a free Harvard API key (opens browser)</string>
+    <string name="art_key_link_smithsonian">Get a free api.data.gov key (opens browser)</string>
+    <string name="art_error_cloudflare">%1$s: HTTP 403 — the site is behind Cloudflare and blocks this connection</string>
+    <string name="art_error_auth">%1$s: HTTP %2$d — access denied, check the API key</string>
+    <string name="art_error_retired">%1$s: this API endpoint has been retired, please update the app</string>
+    <string name="art_error_http">%1$s: HTTP %2$d</string>
+    <string name="art_error_network">%1$s: network unavailable or connection timed out</string>
+    <string name="art_error_format">%1$s: the API returned an unexpected response</string>
+    <string name="art_error_empty">%1$s: no usable painting was returned</string>
+    <string name="art_error_no_key">Enter a free API key for this source first</string>
+    <string name="art_error_custom">The custom URL returned no usable image</string>
+    <string name="art_error_image">%1$s: the image download failed or the link is blocked</string>
+    <string name="art_error_unknown">%1$s: %2$s</string>
+    <!-- Artwork fit mode -->
+    <string name="art_fit_label">Display mode</string>
+    <string name="art_fit_crop">Crop to fill</string>
+    <string name="art_fit_fit">Fit whole image</string>
+    <string name="art_fit_blur">Blur backdrop</string>
+    <string name="art_blur_strength">Blur strength: %1$d%%</string>
 </resources>

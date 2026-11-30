@@ -26,8 +26,8 @@ android {
         applicationId = "dev.easonhuang.garpulse"
         minSdk = 28
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.2.11"
+        versionCode = 19
+        versionName = "1.2.16"
         vectorDrawables { useSupportLibrary = true }
     }
 

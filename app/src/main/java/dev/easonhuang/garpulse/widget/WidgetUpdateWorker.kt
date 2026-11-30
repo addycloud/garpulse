@@ -11,6 +11,10 @@ class WidgetUpdateWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = runCatching {
+        // Artwork has its own cadence; the dedicated worker decides per widget when a new
+        // painting is due. Only keep its schedule in sync here — never force a swap, otherwise
+        // the 30-minute health refresh would override the user's artwork interval.
+        ArtworkScheduler.ensureScheduled(applicationContext)
         WidgetCatalog.placed(applicationContext).forEach { placed ->
             val widget = WidgetCatalog.widgetFor(placed.provider)
             ConfigurableWidget.refreshData(

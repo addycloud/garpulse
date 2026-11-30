@@ -382,5 +382,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Fullscreen painting viewer, launched by tapping a widget background. -->
+        <activity
+            android:name=".widget.ArtworkViewerActivity"
+            android:exported="false"
+            android:label="@string/art_viewer_title"
+            android:theme="@style/Theme.GarPulse" />
+
     </application>
 </manifest>

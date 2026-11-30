@@ -1,6 +1,9 @@
 package dev.easonhuang.garpulse
 
 import android.app.Application
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import dev.easonhuang.garpulse.data.DashboardPreferences
 import dev.easonhuang.garpulse.data.ExportManager
 import dev.easonhuang.garpulse.data.GarminMetricRepository
@@ -10,6 +13,7 @@ import dev.easonhuang.garpulse.data.HealthConnectManager
 import dev.easonhuang.garpulse.data.LanguagePreferences
 import dev.easonhuang.garpulse.data.MetricSourcePreferences
 import dev.easonhuang.garpulse.data.UnitPreferences
+import dev.easonhuang.garpulse.widget.ArtworkScheduler
 import dev.easonhuang.garpulse.widget.WidgetUpdateScheduler
 
 class GarPulseApp : Application() {
@@ -30,5 +34,6 @@ class GarPulseApp : Application() {
         super.onCreate()
         LanguagePreferences.applyAtStartup(this)
         WidgetUpdateScheduler.ensureScheduled(this)
+        CoroutineScope(Dispatchers.Default).launch { ArtworkScheduler.ensureScheduled(this@GarPulseApp) }
     }
 }

@@ -85,6 +85,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,6 +96,10 @@ import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.lifecycle.lifecycleScope
 import dev.easonhuang.garpulse.R
+import dev.easonhuang.garpulse.data.ArtworkFitMode
+import dev.easonhuang.garpulse.data.ArtworkHttp
+import dev.easonhuang.garpulse.data.ArtworkRepository
+import dev.easonhuang.garpulse.data.ArtworkSource
 import dev.easonhuang.garpulse.data.LanguagePreferences
 import dev.easonhuang.garpulse.data.Metric
 import dev.easonhuang.garpulse.data.title
@@ -103,7 +108,10 @@ import dev.easonhuang.garpulse.ui.theme.GarPulseTheme
 import dev.easonhuang.garpulse.ui.widgets.ColorPickerDialog
 import dev.easonhuang.garpulse.ui.widgets.WidgetPreviewCard
 import dev.easonhuang.garpulse.ui.widgets.sampleWidgetStates
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /** Launched from the in-app widget manager to edit an already placed widget. */
@@ -184,29 +192,58 @@ class MetricWidgetConfigActivity : ComponentActivity() {
         return WidgetCatalog.defaultsFor(provider)
     }
 
+    /**
+     * Resolves the first painting before a config is persisted. Without this the widget renders
+     * with no art path and the periodic worker may not run for minutes, leaving the placeholder
+     * visible. A short timeout keeps saving responsive on a dead network.
+     */
+    private suspend fun ensureArtwork(config: WidgetConfig): WidgetConfig {
+        if (config.artSource == ArtworkSource.NONE || config.artPath != null) return config
+        val fetched = withTimeoutOrNull(25_000) {
+            ArtworkRepository(applicationContext).fetchLandscape(
+                source = config.artSource,
+                customUrl = config.artCustomUrl,
+                apiKey = config.artApiKey,
+                attempts = 2,
+            )
+        } ?: return config
+        val (path, artwork) = fetched
+        val caption = listOf(artwork.title, artwork.artist).filter { it.isNotBlank() }
+            .joinToString(" · ").ifBlank { artwork.sourceLabel }
+        return config.copy(
+            artPath = path,
+            artCaption = caption,
+            artDetail = artwork.toDetail(),
+            artFetchedAt = System.currentTimeMillis(),
+        )
+    }
+
     /** Stages the edited config and asks the launcher to place the universal widget. */
     private fun saveDraftAndAdd(config: WidgetConfig) {
-        WidgetDraftStore.stage(this, config)
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        } else PendingIntent.FLAG_UPDATE_CURRENT
-        val callback = PendingIntent.getBroadcast(
-            this,
-            0,
-            Intent(this, WidgetPinCallback::class.java),
-            flags,
-        )
-        val accepted = WidgetCatalog.pinUniversal(this, callback)
-        if (accepted) {
-            Toast.makeText(this, getString(R.string.widget_pin_requested), Toast.LENGTH_LONG).show()
+        lifecycleScope.launch {
+            val resolved = ensureArtwork(config)
+            WidgetDraftStore.stage(this@MetricWidgetConfigActivity, resolved)
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else PendingIntent.FLAG_UPDATE_CURRENT
+            val callback = PendingIntent.getBroadcast(
+                this@MetricWidgetConfigActivity,
+                0,
+                Intent(this@MetricWidgetConfigActivity, WidgetPinCallback::class.java),
+                flags,
+            )
+            val accepted = WidgetCatalog.pinUniversal(this@MetricWidgetConfigActivity, callback)
+            if (accepted) {
+                Toast.makeText(this@MetricWidgetConfigActivity, getString(R.string.widget_pin_requested), Toast.LENGTH_LONG).show()
+                finish()
+                return@launch
+            }
+            // The launcher refused (or doesn't support) pin requests — e.g. some OEM desktops.
+            // Keep the draft staged: the render-time fallback still applies it when the widget
+            // lands, no matter how it got added.
+            Toast.makeText(this@MetricWidgetConfigActivity, getString(R.string.widget_manager_pin_fallback), Toast.LENGTH_LONG).show()
             finish()
-            return
         }
-        // The launcher refused (or doesn't support) pin requests — e.g. some OEM desktops.
-        // Keep the draft staged: the render-time fallback still applies it when the widget
-        // lands, no matter how it got added.
-        Toast.makeText(this, getString(R.string.widget_manager_pin_fallback), Toast.LENGTH_LONG).show()
-        finish()
     }
 
     /** Imports a gallery image into private storage and returns its stable internal path. */
@@ -218,13 +255,14 @@ class MetricWidgetConfigActivity : ComponentActivity() {
     private fun save(config: WidgetConfig) {
         lifecycleScope.launch {
             runCatching {
+                val resolved = ensureArtwork(config)
                 val app = applicationContext
                 val provider = AppWidgetManager.getInstance(app).getAppWidgetInfo(appWidgetId)?.provider
                 val defaults = WidgetCatalog.defaultsFor(provider)
                 val glanceId = GlanceAppWidgetManager(app).getGlanceIdBy(appWidgetId)
                 updateAppWidgetState(app, PreferencesGlanceStateDefinition, glanceId) { prefs ->
                     val mutable = prefs.toMutablePreferences()
-                    WidgetConfigCodec.write(mutable, config)
+                    WidgetConfigCodec.write(mutable, resolved)
                     mutable
                 }
                 ConfigurableWidget.refreshData(app, glanceId, defaults)
@@ -256,6 +294,38 @@ private val COLOR_PRESETS = listOf(
     0xFF3B2A4A, 0xFF1B3A32, 0xFFFFFFFF,
 )
 
+private const val HARVARD_KEY_URL = "https://www.harvardartmuseums.org/collections/api"
+private const val SMITHSONIAN_KEY_URL = "https://api.data.gov/signup/"
+
+/** Refresh intervals offered in the editor; WorkManager's periodic floor is 15 minutes. */
+private val ART_REFRESH_OPTIONS = listOf(
+    15 to R.string.art_refresh_15m,
+    60 to R.string.art_refresh_1h,
+    360 to R.string.art_refresh_6h,
+    720 to R.string.art_refresh_12h,
+    1440 to R.string.art_refresh_24h,
+)
+
+@Composable
+private fun artSourceLabel(source: ArtworkSource): String = when (source) {
+    ArtworkSource.NONE -> stringResource(R.string.art_source_none)
+    ArtworkSource.CHICAGO -> stringResource(R.string.art_source_chicago)
+    ArtworkSource.MET -> stringResource(R.string.art_source_met)
+    ArtworkSource.CLEVELAND -> stringResource(R.string.art_source_cleveland)
+    ArtworkSource.HARVARD -> stringResource(R.string.art_source_harvard)
+    ArtworkSource.SMITHSONIAN -> stringResource(R.string.art_source_smithsonian)
+    ArtworkSource.CUSTOM -> stringResource(R.string.art_source_custom)
+}
+
+@Composable
+private fun artFitModeLabel(mode: ArtworkFitMode): String = stringResource(
+    when (mode) {
+        ArtworkFitMode.CROP -> R.string.art_fit_crop
+        ArtworkFitMode.FIT -> R.string.art_fit_fit
+        ArtworkFitMode.BLUR -> R.string.art_fit_blur
+    },
+)
+
 /** Keeps a name on one line in the manager list and the editor title bar. */
 private const val MAX_NAME_LENGTH = 24
 
@@ -271,8 +341,14 @@ private fun WidgetEditor(
     onPickImage: (Uri?) -> String?,
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var config by remember { mutableStateOf(initial) }
+    // Artwork fetching is user-driven here: changing a source must produce a painting immediately
+    // instead of waiting for the periodic worker. Keep a handle so "stop" can abort a dead network.
+    var artFetchJob by remember { mutableStateOf<Job?>(null) }
+    var artFetching by remember { mutableStateOf(false) }
+    var artFetchMessage by remember { mutableStateOf<String?>(null) }
     var showMetricPicker by remember { mutableStateOf(false) }
     var appPickerMetric by remember { mutableStateOf<String?>(null) }
     var showGlobalAppPicker by remember { mutableStateOf(false) }
@@ -297,6 +373,59 @@ private fun WidgetEditor(
         config.metrics.mapNotNull { metric ->
             snapshotStates[metric.key] ?: sampleStates[metric.key]
         }
+    }
+
+    /** Fetches one painting now and shows it in the preview; cancellable at any time. */
+    fun startArtFetch() {
+        artFetchJob?.cancel()
+        ArtworkHttp.cancelAll()
+        artFetching = true
+        artFetchMessage = null
+        artFetchJob = scope.launch {
+            val repository = ArtworkRepository(context.applicationContext)
+            runCatching {
+                repository.fetchLandscape(
+                    source = config.artSource,
+                    customUrl = config.artCustomUrl,
+                    apiKey = config.artApiKey,
+                )
+            }.onSuccess { fetched ->
+                if (fetched == null) {
+                    artFetchMessage = repository.lastError
+                        ?: context.getString(R.string.art_fetch_failed)
+                } else {
+                    val (path, artwork) = fetched
+                    val caption = listOf(artwork.title, artwork.artist).filter { it.isNotBlank() }
+                        .joinToString(" · ").ifBlank { artwork.sourceLabel }
+                    // Discard the previous draft image so a failed/succeeded retry cannot leak files.
+                    if (config.artPath != null && config.artPath != path) {
+                        dev.easonhuang.garpulse.data.ArtworkStore.delete(config.artPath)
+                    }
+                    config = config.copy(
+                        artPath = path,
+                        artCaption = caption,
+                        artDetail = artwork.toDetail(),
+                        artFetchedAt = System.currentTimeMillis(),
+                    )
+                    artFetchMessage = context.getString(R.string.art_fetch_success)
+                }
+            }.onFailure { error ->
+                if (error !is CancellationException) {
+                    artFetchMessage = context.getString(R.string.art_fetch_failed)
+                }
+            }
+            artFetching = false
+            artFetchJob = null
+        }
+    }
+
+    /** Aborts an in-flight request, including a socket blocked in read(). */
+    fun stopArtFetch() {
+        artFetchJob?.cancel()
+        artFetchJob = null
+        ArtworkHttp.cancelAll()
+        artFetching = false
+        artFetchMessage = context.getString(R.string.art_fetch_stopped)
     }
 
     Scaffold(
@@ -444,6 +573,168 @@ private fun WidgetEditor(
                     }
                     Spacer(Modifier.size(6.dp))
                     HintText(stringResource(R.string.widget_editor_image_hint))
+                }
+            }
+
+            // ---- Daily artwork -------------------------------------------------------------
+            item {
+                EditorSection(
+                    icon = Icons.Rounded.Image,
+                    title = stringResource(R.string.art_section_title),
+                    helpTitleRes = R.string.art_help_title,
+                    helpLinesRes = R.array.help_artwork,
+                ) {
+                    // Source chips scroll horizontally: seven sources do not fit on one line.
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        ArtworkSource.entries.forEach { source ->
+                            FilterChip(
+                                selected = config.artSource == source,
+                                onClick = {
+                                    if (artFetching) stopArtFetch()
+                                    if (config.artSource != source && config.artPath != null) {
+                                        dev.easonhuang.garpulse.data.ArtworkStore.delete(config.artPath)
+                                    }
+                                    // A new source needs a fresh fetch; never carry over the old
+                                    // painting or its caption, or the preview would lie.
+                                    config = config.copy(
+                                        artSource = source,
+                                        artPath = null,
+                                        artCaption = "",
+                                        artDetail = "",
+                                        artFetchedAt = 0L,
+                                    )
+                                    artFetchMessage = null
+                                },
+                                label = { Text(artSourceLabel(source)) },
+                                modifier = Modifier.padding(end = 6.dp),
+                            )
+                        }
+                    }
+                    if (config.artSource != ArtworkSource.NONE) {
+                        Spacer(Modifier.size(12.dp))
+                        if (config.artSource == ArtworkSource.CUSTOM) {
+                            OutlinedTextField(
+                                value = config.artCustomUrl,
+                                onValueChange = { config = config.copy(artCustomUrl = it) },
+                                label = { Text(stringResource(R.string.art_custom_url_hint)) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                            )
+                        }
+                        if (config.artSource.needsKey) {
+                            Spacer(Modifier.size(8.dp))
+                            OutlinedTextField(
+                                value = config.artApiKey,
+                                onValueChange = { config = config.copy(artApiKey = it) },
+                                label = { Text(stringResource(R.string.art_api_key_hint)) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                            )
+                            Spacer(Modifier.size(4.dp))
+                            val (keyLinkText, keyLinkUrl) = when (config.artSource) {
+                                ArtworkSource.HARVARD ->
+                                    stringResource(R.string.art_key_link_harvard) to HARVARD_KEY_URL
+                                ArtworkSource.SMITHSONIAN ->
+                                    stringResource(R.string.art_key_link_smithsonian) to SMITHSONIAN_KEY_URL
+                                else -> "" to ""
+                            }
+                            if (keyLinkUrl.isNotBlank()) {
+                                Text(
+                                    text = keyLinkText,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.clickable {
+                                        runCatching { uriHandler.openUri(keyLinkUrl) }
+                                    },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.size(8.dp))
+                        Text(
+                            stringResource(R.string.art_refresh_label),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                            ART_REFRESH_OPTIONS.forEach { (minutes, labelRes) ->
+                                FilterChip(
+                                    selected = config.artRefreshMinutes == minutes,
+                                    onClick = { config = config.copy(artRefreshMinutes = minutes) },
+                                    label = { Text(stringResource(labelRes)) },
+                                    modifier = Modifier.padding(end = 6.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.size(8.dp))
+                        ToggleRow(
+                            label = stringResource(R.string.art_show_caption),
+                            checked = config.artShowCaption,
+                            onChange = { config = config.copy(artShowCaption = it) },
+                        )
+                        // Fit mode decides what happens when the painting and the tile have
+                        // different shapes; blur strength only matters for the BLUR mode.
+                        Spacer(Modifier.size(8.dp))
+                        Text(
+                            stringResource(R.string.art_fit_label),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                            ArtworkFitMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = config.artFitMode == mode,
+                                    onClick = { config = config.copy(artFitMode = mode) },
+                                    label = { Text(artFitModeLabel(mode)) },
+                                    modifier = Modifier.padding(end = 6.dp),
+                                )
+                            }
+                        }
+                        if (config.artFitMode == ArtworkFitMode.BLUR) {
+                            SliderRow(
+                                label = stringResource(
+                                    R.string.art_blur_strength,
+                                    config.artBlurStrength,
+                                ),
+                                value = config.artBlurStrength.toFloat(),
+                                range = WidgetConfig.MIN_ART_BLUR_STRENGTH.toFloat()..
+                                    WidgetConfig.MAX_ART_BLUR_STRENGTH.toFloat(),
+                                steps = 9,
+                                onChange = { config = config.copy(artBlurStrength = it.roundToInt()) },
+                            )
+                        }
+                        Spacer(Modifier.size(8.dp))
+                        val artStatus = when {
+                            artFetching -> stringResource(R.string.art_fetching)
+                            artFetchMessage != null -> artFetchMessage!!
+                            config.artPath == null -> stringResource(R.string.art_status_none)
+                            else -> stringResource(R.string.art_status_ready)
+                        }
+                        Text(artStatus, style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.size(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (artFetching) {
+                                TextButton(onClick = { stopArtFetch() }) {
+                                    Text(stringResource(R.string.art_fetch_stop))
+                                }
+                            } else {
+                                FilledTonalButton(onClick = { startArtFetch() }) {
+                                    Text(
+                                        stringResource(
+                                            if (config.artPath == null) R.string.art_fetch
+                                            else R.string.art_fetch_again,
+                                        ),
+                                    )
+                                }
+                            }
+                            // "Next" acts on the saved widget config, so it only makes sense once
+                            // a painting has been fetched and saved for this instance.
+                            if (config.artPath != null && !artFetching) {
+                                TextButton(onClick = { ArtworkScheduler.refreshNow(context) }) {
+                                    Text(stringResource(R.string.art_next))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.size(6.dp))
+                        HintText(stringResource(R.string.art_hint))
+                    }
                 }
             }
 

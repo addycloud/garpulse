@@ -17,6 +17,7 @@ A private, **read-only** health metrics widget app for Android. GarPulse reads y
 - **Multi-source with priority** — Health Connect, Garmin (Global) and Garmin (China) can each be enabled, disabled and reordered; a value comes from the first enabled source that has data
 - **Garmin Personal API** — direct connection with your own personal API key, both international and China endpoints supported (keys can be switched off without being lost)
 - **Image widgets** — use your own photo as the background, with metric cards floating on top
+- **Rotating artworks** — public-domain paintings from museums (or your own JSON/URL source), with configurable refresh, crop/fit/blur modes, captions, full-screen viewer and save-to-gallery
 - **Adaptive layout** — text auto-shrinks, wraps and ellipsizes so every card stays readable from 2 up to 10 columns
 - **Configurable refresh** — background refresh interval plus fixed daily times; widgets also refresh instantly when you open the app
 - **Tap shortcuts** — each metric, the background or the refresh strip can launch an app or an in-app page
@@ -27,10 +28,10 @@ A private, **read-only** health metrics widget app for Android. GarPulse reads y
 ## Download
 
 **GitHub Releases** — <https://github.com/addycloud/garpulse/releases/latest>
-Direct APK: `https://github.com/addycloud/garpulse/releases/download/v1.2.11/garpulse-v1.2.11.apk`
+Direct APK: `https://github.com/addycloud/garpulse/releases/download/v1.2.16/garpulse-v1.2.16.apk`
 
 **Gitee Releases (mirror)** — <https://gitee.com/addycloud/GarPulse/releases/latest>
-Direct APK: `https://gitee.com/addycloud/GarPulse/releases/download/v1.2.11/garpulse-v1.2.11.apk`
+Direct APK: `https://gitee.com/addycloud/GarPulse/releases/download/v1.2.16/garpulse-v1.2.16.apk`
 
 Testing channel (debug build, may be ahead of the release): `https://github.com/addycloud/garpulse/releases/tag/v1.2.11-dev`
 Debug builds from every commit are available as [GitHub Actions artifacts](https://github.com/addycloud/garpulse/actions) (`garpulse-debug-apk`, requires a GitHub login). Source code is mirrored on Gitee: <https://gitee.com/addycloud/GarPulse>
@@ -87,6 +88,7 @@ Release builds need signing configuration (`keystore.properties` or CI secrets);
 - **多数据源 + 优先级** —— 健康同步（Health Connect）、佳明国际区、佳明国区可分别启用/关闭并排序，数值取第一个有数据的来源
 - **佳明 Personal API** —— 使用自己的个人 API 密钥直连，国际区和国区端点都支持（关闭来源不会丢密钥）
 - **图片小组件** —— 用自己的照片做背景，指标卡片浮在上面
+- **每日名画** —— 从博物馆开放接口（或自定义 JSON / 图片链接）随机抽取公有领域名画，可配置刷新频率和裁剪/完整/虚化显示方式，支持画名条、全屏查看与保存到相册
 - **自适应排版** —— 文字自动缩小、换行、省略，2 到 10 列都保证可读
 - **可配置刷新** —— 后台刷新间隔 + 每天定点更新；打开应用时小组件立即刷新
 - **点按快捷** —— 指标、背景、刷新条都可以设置为启动某应用或应用内页面
@@ -97,10 +99,10 @@ Release builds need signing configuration (`keystore.properties` or CI secrets);
 ## 下载
 
 **Gitee 版本发布** —— <https://gitee.com/addycloud/GarPulse/releases/latest>
-APK 直链：`https://gitee.com/addycloud/GarPulse/releases/download/v1.2.11/garpulse-v1.2.11.apk`
+APK 直链：`https://gitee.com/addycloud/GarPulse/releases/download/v1.2.16/garpulse-v1.2.16.apk`
 
 **GitHub 版本发布（镜像）** —— <https://github.com/addycloud/garpulse/releases/latest>
-APK 直链：`https://github.com/addycloud/garpulse/releases/download/v1.2.11/garpulse-v1.2.11.apk`
+APK 直链：`https://github.com/addycloud/garpulse/releases/download/v1.2.16/garpulse-v1.2.16.apk`
 
 测试版（debug，可能比正式版更新）：`https://gitee.com/addycloud/GarPulse/releases/tag/v1.2.11-dev`
 每次提交的 debug 包可在 [GitHub Actions](https://github.com/addycloud/garpulse/actions) 的 Artifacts 中下载（`garpulse-debug-apk`，需登录 GitHub）。源码仓库地址：<https://gitee.com/addycloud/GarPulse>

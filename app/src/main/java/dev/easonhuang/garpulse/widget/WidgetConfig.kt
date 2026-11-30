@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import dev.easonhuang.garpulse.data.ArtworkFitMode
+import dev.easonhuang.garpulse.data.ArtworkSource
 import dev.easonhuang.garpulse.data.Metric
 import dev.easonhuang.garpulse.data.ValueSource
 
@@ -96,6 +98,28 @@ data class WidgetConfig(
      * kind plus an ordinal.
      */
     val name: String? = null,
+    /** Museum source for a randomly rotating painting. NONE keeps the user's own picture. */
+    val artSource: ArtworkSource = ArtworkSource.NONE,
+    /** Endpoint used when [artSource] is CUSTOM: a direct image URL or a JSON API. */
+    val artCustomUrl: String = "",
+    /** Free API key for HARVARD or SMITHSONIAN sources. */
+    val artApiKey: String = "",
+    /** How often a new painting is fetched, in minutes. Clamped to WorkManager's 15-minute floor. */
+    val artRefreshMinutes: Int = 720,
+    /** When true, a small title/artist caption is drawn over the painting. */
+    val artShowCaption: Boolean = true,
+    /** Private-storage path of the most recently fetched painting. Managed by ArtworkStore. */
+    val artPath: String? = null,
+    /** Metadata of the current painting, encoded by WidgetConfigCodec. */
+    val artCaption: String = "",
+    /** Epoch millis of the last successful artwork fetch, used to decide when to refresh. */
+    val artFetchedAt: Long = 0L,
+    /** Full metadata JSON for the current painting, read by the fullscreen viewer. */
+    val artDetail: String = "",
+    /** How to place a painting whose aspect ratio differs from the widget. */
+    val artFitMode: ArtworkFitMode = ArtworkFitMode.BLUR,
+    /** BLUR backdrop softness, 0..100 (higher = softer); maps to the down-sample edge. */
+    val artBlurStrength: Int = 65,
 ) {
     val effectiveBackground: Color
         get() = backgroundColor.copy(alpha = (backgroundOpacity.coerceIn(0, 100) / 100f))
@@ -130,6 +154,11 @@ data class WidgetConfig(
         const val MAX_STRIP_COVERAGE = 100
         const val MIN_STRIP_WAVE = 0f
         const val MAX_STRIP_WAVE = 2f
+        /** WorkManager periodic work cannot be more frequent than 15 minutes. */
+        const val MIN_ART_REFRESH_MINUTES = 15
+        const val MAX_ART_REFRESH_MINUTES = 7 * 24 * 60
+        const val MIN_ART_BLUR_STRENGTH = 0
+        const val MAX_ART_BLUR_STRENGTH = 100
 
         val DEFAULT = WidgetConfig()
 
@@ -196,6 +225,17 @@ internal object WidgetPrefs {
     val STRIP_WAVE = floatPreferencesKey("widget_strip_wave")
     val METRIC_COLORS = stringPreferencesKey("widget_metric_colors")
     val SNAPSHOTS = stringPreferencesKey("widget_snapshots")
+    val ART_SOURCE = stringPreferencesKey("widget_art_source")
+    val ART_CUSTOM_URL = stringPreferencesKey("widget_art_custom_url")
+    val ART_API_KEY = stringPreferencesKey("widget_art_api_key")
+    val ART_REFRESH_MINUTES = intPreferencesKey("widget_art_refresh_minutes")
+    val ART_SHOW_CAPTION = booleanPreferencesKey("widget_art_show_caption")
+    val ART_PATH = stringPreferencesKey("widget_art_path")
+    val ART_CAPTION = stringPreferencesKey("widget_art_caption")
+    val ART_FETCHED_AT = longPreferencesKey("widget_art_fetched_at")
+    val ART_DETAIL = stringPreferencesKey("widget_art_detail")
+    val ART_FIT_MODE = stringPreferencesKey("widget_art_fit_mode")
+    val ART_BLUR_STRENGTH = intPreferencesKey("widget_art_blur_strength")
 
     // Legacy keys kept so existing widget instances can still render before being reconfigured.
     val LEGACY_METRIC = stringPreferencesKey("metric_key")
@@ -249,6 +289,21 @@ internal object WidgetConfigCodec {
             WidgetConfig.MIN_STRIP_WAVE, WidgetConfig.MAX_STRIP_WAVE,
         )
         prefs[WidgetPrefs.METRIC_COLORS] = encodeMetricColors(config.metricColors)
+        prefs[WidgetPrefs.ART_SOURCE] = config.artSource.key
+        prefs[WidgetPrefs.ART_CUSTOM_URL] = config.artCustomUrl
+        prefs[WidgetPrefs.ART_API_KEY] = config.artApiKey
+        prefs[WidgetPrefs.ART_REFRESH_MINUTES] = config.artRefreshMinutes.coerceIn(
+            WidgetConfig.MIN_ART_REFRESH_MINUTES, WidgetConfig.MAX_ART_REFRESH_MINUTES,
+        )
+        prefs[WidgetPrefs.ART_SHOW_CAPTION] = config.artShowCaption
+        prefs[WidgetPrefs.ART_PATH] = config.artPath ?: ""
+        prefs[WidgetPrefs.ART_CAPTION] = config.artCaption
+        prefs[WidgetPrefs.ART_FETCHED_AT] = config.artFetchedAt
+        prefs[WidgetPrefs.ART_DETAIL] = config.artDetail
+        prefs[WidgetPrefs.ART_FIT_MODE] = config.artFitMode.key
+        prefs[WidgetPrefs.ART_BLUR_STRENGTH] = config.artBlurStrength.coerceIn(
+            WidgetConfig.MIN_ART_BLUR_STRENGTH, WidgetConfig.MAX_ART_BLUR_STRENGTH,
+        )
         // Once a full config is written the legacy single-metric keys must be gone, otherwise a
         // deliberately empty metric list would be resurrected as a "steps" snapshot on render.
         prefs.remove(WidgetPrefs.LEGACY_METRIC)
@@ -310,6 +365,19 @@ internal object WidgetConfigCodec {
             ),
             metricColors = decodeMetricColors(prefs[WidgetPrefs.METRIC_COLORS]).ifEmpty { defaults.metricColors },
             name = prefs[WidgetPrefs.NAME]?.takeIf { it.isNotBlank() } ?: defaults.name,
+            artSource = prefs[WidgetPrefs.ART_SOURCE]?.let(ArtworkSource::fromKey) ?: defaults.artSource,
+            artCustomUrl = prefs[WidgetPrefs.ART_CUSTOM_URL]?.takeIf { it.isNotBlank() } ?: defaults.artCustomUrl,
+            artApiKey = prefs[WidgetPrefs.ART_API_KEY]?.takeIf { it.isNotBlank() } ?: defaults.artApiKey,
+            artRefreshMinutes = (prefs[WidgetPrefs.ART_REFRESH_MINUTES] ?: defaults.artRefreshMinutes)
+                .coerceIn(WidgetConfig.MIN_ART_REFRESH_MINUTES, WidgetConfig.MAX_ART_REFRESH_MINUTES),
+            artShowCaption = prefs[WidgetPrefs.ART_SHOW_CAPTION] ?: defaults.artShowCaption,
+            artPath = prefs[WidgetPrefs.ART_PATH]?.takeIf { it.isNotBlank() } ?: defaults.artPath,
+            artCaption = prefs[WidgetPrefs.ART_CAPTION]?.takeIf { it.isNotBlank() } ?: defaults.artCaption,
+            artFetchedAt = prefs[WidgetPrefs.ART_FETCHED_AT] ?: defaults.artFetchedAt,
+            artDetail = prefs[WidgetPrefs.ART_DETAIL]?.takeIf { it.isNotBlank() } ?: defaults.artDetail,
+            artFitMode = prefs[WidgetPrefs.ART_FIT_MODE]?.let(ArtworkFitMode::fromKey) ?: defaults.artFitMode,
+            artBlurStrength = (prefs[WidgetPrefs.ART_BLUR_STRENGTH] ?: defaults.artBlurStrength)
+                .coerceIn(WidgetConfig.MIN_ART_BLUR_STRENGTH, WidgetConfig.MAX_ART_BLUR_STRENGTH),
         )
     }
 
@@ -346,6 +414,17 @@ internal object WidgetConfigCodec {
         encodeMetricColors(config.metricColors),
         if (config.showValue) "1" else "0",
         config.name.orEmpty(),
+        config.artSource.key,
+        config.artCustomUrl,
+        config.artApiKey,
+        config.artRefreshMinutes.toString(),
+        if (config.artShowCaption) "1" else "0",
+        config.artPath.orEmpty(),
+        config.artCaption,
+        config.artFetchedAt.toString(),
+        config.artDetail,
+        config.artFitMode.key,
+        config.artBlurStrength.toString(),
     ).joinToString(FIELD.toString())
 
     fun decodeDraft(raw: String?): WidgetConfig? {
@@ -388,6 +467,20 @@ internal object WidgetConfigCodec {
                 // Added later: drafts staged by an older build simply keep the default.
                 showValue = f.getOrNull(25)?.let { it == "1" } ?: true,
                 name = f.getOrNull(26)?.trim()?.ifBlank { null },
+                // Added later: older drafts simply keep the no-artwork defaults.
+                artSource = f.getOrNull(27)?.let(ArtworkSource::fromKey) ?: ArtworkSource.NONE,
+                artCustomUrl = f.getOrNull(28).orEmpty(),
+                artApiKey = f.getOrNull(29).orEmpty(),
+                artRefreshMinutes = (f.getOrNull(30)?.toIntOrNull() ?: 720)
+                    .coerceIn(WidgetConfig.MIN_ART_REFRESH_MINUTES, WidgetConfig.MAX_ART_REFRESH_MINUTES),
+                artShowCaption = f.getOrNull(31)?.let { it == "1" } ?: true,
+                artPath = f.getOrNull(32)?.ifBlank { null },
+                artCaption = f.getOrNull(33).orEmpty(),
+                artFetchedAt = f.getOrNull(34)?.toLongOrNull() ?: 0L,
+                artDetail = f.getOrNull(35).orEmpty(),
+                artFitMode = f.getOrNull(36)?.let(ArtworkFitMode::fromKey) ?: ArtworkFitMode.BLUR,
+                artBlurStrength = (f.getOrNull(37)?.toIntOrNull() ?: 65)
+                    .coerceIn(WidgetConfig.MIN_ART_BLUR_STRENGTH, WidgetConfig.MAX_ART_BLUR_STRENGTH),
             )
         }.getOrNull()
     }
