@@ -30,6 +30,11 @@ enum class GarminRegion(val id: String, val baseUrl: String) {
 }
 
 const val SOURCE_ID_HC = "hc"
+const val SOURCE_ID_NATIVE = "native"
+
+/** Priority order used for fresh installs and for legacy stores that miss a source id. */
+val DEFAULT_SOURCE_ORDER: List<String> =
+    listOf(GarminRegion.GLOBAL.id, GarminRegion.CN.id, SOURCE_ID_HC, SOURCE_ID_NATIVE)
 
 /**
  * Persisted source configuration. The token caches and last-sync/error status are per Garmin
@@ -37,12 +42,13 @@ const val SOURCE_ID_HC = "hc"
  */
 data class MetricSourceState(
     val hcEnabled: Boolean = true,
+    val nativeEnabled: Boolean = false,
     val globalEnabled: Boolean = false,
     val cnEnabled: Boolean = false,
     val globalKey: String = "",
     val cnKey: String = "",
-    /** Priority order of source ids, e.g. "garmin_global,garmin_cn,hc". Health Connect is lowest by default. */
-    val order: List<String> = listOf(GarminRegion.GLOBAL.id, GarminRegion.CN.id, SOURCE_ID_HC),
+    /** Priority order of source ids, e.g. "garmin_global,garmin_cn,hc,native". Phone steps are lowest by default. */
+    val order: List<String> = DEFAULT_SOURCE_ORDER,
     val tokenGlobal: String = "",
     val tokenCn: String = "",
     val tokenGlobalExpiresAt: Long = 0L,
@@ -70,6 +76,7 @@ data class MetricSourceState(
     val garminIntent: Boolean get() = globalEnabled || cnEnabled
 
     val hcActive: Boolean get() = hcEnabled
+    val nativeActive: Boolean get() = nativeEnabled
     val hasKey: Boolean get() = globalKey.isNotBlank() || cnKey.isNotBlank()
 
     fun apiKey(region: GarminRegion): String =
@@ -96,6 +103,7 @@ data class MetricSourceState(
 class MetricSourcePreferences(private val context: Context) {
 
     private val hcEnabledKey = booleanPreferencesKey("hc_enabled")
+    private val nativeEnabledKey = booleanPreferencesKey("native_enabled")
     private val globalEnabledKey = booleanPreferencesKey("garmin_global_enabled")
     private val cnEnabledKey = booleanPreferencesKey("garmin_cn_enabled")
     private val globalKeyKey = stringPreferencesKey("garmin_global_key")
@@ -133,7 +141,7 @@ class MetricSourcePreferences(private val context: Context) {
      * key that had been saved in the meantime.
      */
     private suspend fun migrate(prefs: androidx.datastore.preferences.core.Preferences): MetricSourceState {
-        val hasNewModelData = prefs[hcEnabledKey] != null ||
+        val hasNewModelData = prefs[hcEnabledKey] != null || prefs[nativeEnabledKey] != null ||
             prefs[globalKeyKey] != null || prefs[cnKeyKey] != null ||
             prefs[globalEnabledKey] != null || prefs[cnEnabledKey] != null
         if (hasNewModelData) {
@@ -174,6 +182,7 @@ class MetricSourcePreferences(private val context: Context) {
     private fun readCurrent(prefs: androidx.datastore.preferences.core.Preferences): MetricSourceState =
             MetricSourceState(
                 hcEnabled = prefs[hcEnabledKey] ?: true,
+                nativeEnabled = prefs[nativeEnabledKey] ?: false,
                 globalEnabled = prefs[globalEnabledKey] ?: false,
                 cnEnabled = prefs[cnEnabledKey] ?: false,
                 globalKey = prefs[globalKeyKey].orEmpty(),
@@ -182,7 +191,7 @@ class MetricSourcePreferences(private val context: Context) {
                     prefs[orderKey]?.split(',')
                         ?.map { it.trim() }?.filter { it.isNotBlank() }
                         ?.takeIf { it.isNotEmpty() }
-                        ?: listOf(GarminRegion.GLOBAL.id, GarminRegion.CN.id, SOURCE_ID_HC),
+                        ?: DEFAULT_SOURCE_ORDER,
                 ),
                 tokenGlobal = prefs[tokenGlobalKey].orEmpty(),
                 tokenCn = prefs[tokenCnKey].orEmpty(),
@@ -208,15 +217,17 @@ class MetricSourcePreferences(private val context: Context) {
      */
     private fun normalizeOrder(raw: List<String>): List<String> {
         val all = raw +
-            listOf(GarminRegion.GLOBAL.id, GarminRegion.CN.id, SOURCE_ID_HC).filter { it !in raw }
+            DEFAULT_SOURCE_ORDER.filter { it !in raw }
         // Pre-multi-source-default installs stored the old default (HC first). Move HC to the
         // lowest priority unless the user reordered it themselves.
-        return if (all == listOf(SOURCE_ID_HC, GarminRegion.GLOBAL.id, GarminRegion.CN.id))
-            listOf(GarminRegion.GLOBAL.id, GarminRegion.CN.id, SOURCE_ID_HC)
+        return if (all == listOf(SOURCE_ID_HC, GarminRegion.GLOBAL.id, GarminRegion.CN.id, SOURCE_ID_NATIVE))
+            DEFAULT_SOURCE_ORDER
         else all
     }
 
-    private fun writeState(prefs: androidx.datastore.preferences.core.MutablePreferences, s: MetricSourceState) {        prefs[hcEnabledKey] = s.hcEnabled
+    private fun writeState(prefs: androidx.datastore.preferences.core.MutablePreferences, s: MetricSourceState) {
+        prefs[hcEnabledKey] = s.hcEnabled
+        prefs[nativeEnabledKey] = s.nativeEnabled
         prefs[globalEnabledKey] = s.globalEnabled
         prefs[cnEnabledKey] = s.cnEnabled
         prefs[globalKeyKey] = s.globalKey
@@ -233,6 +244,8 @@ class MetricSourcePreferences(private val context: Context) {
     suspend fun snapshot(): MetricSourceState = state.first()
 
     suspend fun setHcEnabled(enabled: Boolean) = edit { it[hcEnabledKey] = enabled }
+
+    suspend fun setNativeEnabled(enabled: Boolean) = edit { it[nativeEnabledKey] = enabled }
 
     /**
      * Only one Garmin region may be active at a time — the two hosts serve different accounts,
@@ -315,7 +328,7 @@ class MetricSourcePreferences(private val context: Context) {
     suspend fun moveUp(id: String) = edit { prefs ->
         val current = normalizeOrder(
             prefs[orderKey]?.split(',')?.filter { it.isNotBlank() }
-                ?: listOf(GarminRegion.GLOBAL.id, GarminRegion.CN.id, SOURCE_ID_HC),
+                ?: DEFAULT_SOURCE_ORDER,
         )
         val i = current.indexOf(id)
         if (i > 0) prefs[orderKey] = current.toMutableList().apply { add(i - 1, removeAt(i)) }.joinToString(",")
@@ -325,7 +338,7 @@ class MetricSourcePreferences(private val context: Context) {
     suspend fun moveDown(id: String) = edit { prefs ->
         val current = normalizeOrder(
             prefs[orderKey]?.split(',')?.filter { it.isNotBlank() }
-                ?: listOf(GarminRegion.GLOBAL.id, GarminRegion.CN.id, SOURCE_ID_HC),
+                ?: DEFAULT_SOURCE_ORDER,
         )
         val i = current.indexOf(id)
         if (i in 0 until current.size - 1) prefs[orderKey] = current.toMutableList().apply { add(i + 1, removeAt(i)) }.joinToString(",")
@@ -387,6 +400,7 @@ class MetricSourcePreferences(private val context: Context) {
         sb.appendLine("--- resolved state ---")
         val s = snapshot()
         sb.appendLine("hcEnabled=${s.hcEnabled}")
+        sb.appendLine("nativeEnabled=${s.nativeEnabled}")
         sb.appendLine("globalEnabled=${s.globalEnabled} globalKeyLen=${s.globalKey.length} tokenGlobalLen=${s.tokenGlobal.length} tokenGlobalExp=${s.tokenGlobalExpiresAt}")
         sb.appendLine("cnEnabled=${s.cnEnabled} cnKeyLen=${s.cnKey.length} tokenCnLen=${s.tokenCn.length} tokenCnExp=${s.tokenCnExpiresAt}")
         sb.appendLine("order=${s.order.joinToString(",")}")

@@ -1,5 +1,6 @@
 package dev.easonhuang.garpulse.ui.settings
 
+import android.Manifest
 import android.app.Activity
 import androidx.annotation.ArrayRes
 import androidx.annotation.ColorRes
@@ -10,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.core.content.ContextCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HealthAndSafety
@@ -116,9 +119,11 @@ import dev.easonhuang.garpulse.data.AppLanguage
 import dev.easonhuang.garpulse.data.DashboardPreferences
 import dev.easonhuang.garpulse.data.GarminRegion
 import dev.easonhuang.garpulse.data.SOURCE_ID_HC
+import dev.easonhuang.garpulse.data.SOURCE_ID_NATIVE
 import dev.easonhuang.garpulse.data.HealthConnectManager
 import dev.easonhuang.garpulse.data.LanguagePreferences
 import dev.easonhuang.garpulse.data.Metric
+import dev.easonhuang.garpulse.data.NativeStepService
 import dev.easonhuang.garpulse.data.UnitPreferences
 import dev.easonhuang.garpulse.data.UnitSystem
 import dev.easonhuang.garpulse.ui.components.HelpButton
@@ -479,8 +484,9 @@ fun SettingsScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val text = runCatching { app.metricSource.diagnosticDump() }
-                .getOrElse { "diagnostics failed: ${it.message}" }
+            val text = runCatching {
+                app.metricSource.diagnosticDump() + "\n" + app.nativeSteps.diagnosticDump()
+            }.getOrElse { "diagnostics failed: ${it.message}" }
             val ok = runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(text.toByteArray())
@@ -489,6 +495,49 @@ fun SettingsScreen(
             snackbar.showSnackbar(
                 resources.getString(if (ok) R.string.settings_diagnostics_saved else R.string.settings_diagnostics_failed)
             )
+        }
+    }
+
+    // Phone step source: permission is requested only when the user turns this row on.
+    var pendingNativeEnable by remember { mutableStateOf(false) }
+    val nativePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        scope.launch {
+            if (granted && pendingNativeEnable) {
+                app.metricSource.setNativeEnabled(true)
+                NativeStepService.start(context)
+                WidgetUpdateScheduler.refreshNow(context)
+            } else if (!granted) {
+                snackbar.showSnackbar(resources.getString(R.string.native_step_permission_denied))
+            }
+            pendingNativeEnable = false
+        }
+    }
+    fun enableNativeSteps() {
+        scope.launch {
+            if (!app.nativeSteps.sensorAvailable()) {
+                snackbar.showSnackbar(resources.getString(R.string.native_step_sensor_missing))
+                return@launch
+            }
+            if (ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.ACTIVITY_RECOGNITION
+                ) == PackageManager.PERMISSION_GRANTED
+            ) {
+                app.metricSource.setNativeEnabled(true)
+                NativeStepService.start(context)
+                WidgetUpdateScheduler.refreshNow(context)
+            } else {
+                pendingNativeEnable = true
+                nativePermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+            }
+        }
+    }
+    fun disableNativeSteps() {
+        scope.launch {
+            app.metricSource.setNativeEnabled(false)
+            NativeStepService.stop(context)
+            WidgetUpdateScheduler.refreshNow(context)
         }
     }
 
@@ -585,6 +634,8 @@ fun SettingsScreen(
                             when (id) {
                                 SOURCE_ID_HC -> if (current?.hcEnabled == true)
                                     stringResource(R.string.source_health_connect) else null
+                                SOURCE_ID_NATIVE -> if (current?.nativeEnabled == true)
+                                    stringResource(R.string.source_native_phone) else null
                                 GarminRegion.GLOBAL.id -> if (current?.globalEnabled == true)
                                     stringResource(R.string.source_garmin_global) else null
                                 GarminRegion.CN.id -> if (current?.cnEnabled == true)
@@ -610,21 +661,24 @@ fun SettingsScreen(
                     // actual priority order so moving up/down visibly swaps them on screen.
                     val rowsByLabel = mapOf(
                         SOURCE_ID_HC to Triple(SOURCE_ID_HC, R.string.source_health_connect, Icons.Rounded.MonitorHeart),
+                        SOURCE_ID_NATIVE to Triple(SOURCE_ID_NATIVE, R.string.source_native_phone, Icons.Rounded.DirectionsWalk),
                         GarminRegion.GLOBAL.id to Triple(GarminRegion.GLOBAL.id, R.string.source_garmin_global, Icons.Rounded.CloudSync),
                         GarminRegion.CN.id to Triple(GarminRegion.CN.id, R.string.source_garmin_cn, Icons.Rounded.CloudSync),
                     )
-                    val orderedIds = (current?.order ?: listOf(
-                        GarminRegion.GLOBAL.id, GarminRegion.CN.id, SOURCE_ID_HC,
-                    )).filter { it in rowsByLabel }
+                    val orderedIds = (current?.order ?: dev.easonhuang.garpulse.data.DEFAULT_SOURCE_ORDER)
+                        .filter { it in rowsByLabel }
                     orderedIds.forEach { id ->
                         val (_, labelRes, icon) = rowsByLabel.getValue(id)
                         val enabled = when (id) {
                             SOURCE_ID_HC -> current?.hcEnabled ?: true
+                            SOURCE_ID_NATIVE -> current?.nativeEnabled ?: false
                             GarminRegion.GLOBAL.id -> current?.globalEnabled ?: false
                             else -> current?.cnEnabled ?: false
                         }
                         SourceRow(
                             title = stringResource(labelRes),
+                            subtitle = if (id == SOURCE_ID_NATIVE)
+                                stringResource(R.string.settings_native_steps_summary) else null,
                             icon = icon,
                             enabled = enabled,
                             isFirst = id == orderedIds.first(),
@@ -634,6 +688,7 @@ fun SettingsScreen(
                                     try {
                                         when (id) {
                                             SOURCE_ID_HC -> app.metricSource.setHcEnabled(on)
+                                            SOURCE_ID_NATIVE -> if (on) enableNativeSteps() else disableNativeSteps()
                                             GarminRegion.GLOBAL.id -> app.metricSource.setRegionEnabled(GarminRegion.GLOBAL, on)
                                             else -> app.metricSource.setRegionEnabled(GarminRegion.CN, on)
                                         }
@@ -1430,6 +1485,7 @@ private fun SectionLabel(
 /** Colour token for a data-source row. */
 private fun sourceColorFor(id: String): androidx.compose.ui.graphics.Color = when (id) {
     SOURCE_ID_HC -> androidx.compose.ui.graphics.Color(0xFF2BB79C)
+    SOURCE_ID_NATIVE -> androidx.compose.ui.graphics.Color(0xFFE6931E)
     else -> androidx.compose.ui.graphics.Color(0xFF1B8FD6)
 }
 
@@ -1455,6 +1511,7 @@ private fun SourcePill(label: String, color: androidx.compose.ui.graphics.Color)
 @Composable
 private fun SourceRow(
     title: String,
+    subtitle: String? = null,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     enabled: Boolean,
     isFirst: Boolean,
@@ -1471,7 +1528,16 @@ private fun SourceRow(
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.size(12.dp))
-        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         if (enabled) {
             TextButton(
                 onClick = onMoveUp,

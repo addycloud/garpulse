@@ -6,6 +6,7 @@ import android.os.Build
 import android.text.format.DateFormat
 import androidx.health.connect.client.HealthConnectClient
 import dev.easonhuang.garpulse.R
+import dev.easonhuang.garpulse.data.NativeStepRepository
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.BloodGlucoseRecord
@@ -58,6 +59,7 @@ class HealthConnectManager(
     private val clientOverride: HealthConnectClient? = null,
     private val sourcePrefs: MetricSourcePreferences? = null,
     private val garmin: GarminMetricRepository? = null,
+    private val native: NativeStepRepository? = null,
 ) {
 
     private val zone: ZoneId get() = ZoneId.systemDefault()
@@ -99,6 +101,7 @@ class HealthConnectManager(
         HealthPermission.getReadPermission(recordClass(metric))
 
     suspend fun isGranted(metric: Metric): Boolean {
+        if (metric == Metric.STEPS && nativeReady()) return true
         val regions = garminRegions()
         if (garminOnlyMode()) return metric.garminOnly || regions.isNotEmpty()
         if (mirrored()) {
@@ -133,15 +136,20 @@ class HealthConnectManager(
         }
     }
 
-    /** Health Connect disabled and Garmin active: all reads delegate to Garmin. */
+    /** The opt-in phone-sensor source is on and actually usable right now. */
+    private suspend fun nativeReady(): Boolean =
+        sourcePrefs != null && native != null &&
+            sourcePrefs.state.first().nativeEnabled && native.isReady()
+
+    /** Health Connect and phone steps both off, Garmin active: all reads delegate to Garmin. */
     private suspend fun garminOnlyMode(): Boolean =
         sourcePrefs != null && garmin != null &&
-            !sourcePrefs.state.first().hcActive && garminRegions().isNotEmpty()
+            !sourcePrefs.state.first().hcActive && !nativeReady() && garminRegions().isNotEmpty()
 
-    /** Both Health Connect and at least one Garmin region active: merge per metric. */
+    /** Garmin plus at least one local source active: merge per metric. */
     private suspend fun mirrored(): Boolean =
         sourcePrefs != null && garmin != null &&
-            sourcePrefs.state.first().hcActive && garminRegions().isNotEmpty()
+            (sourcePrefs.state.first().hcActive || nativeReady()) && garminRegions().isNotEmpty()
 
     /**
      * Garmin dashboards across all enabled regions merged per metric: the first region
@@ -173,32 +181,83 @@ class HealthConnectManager(
         return null
     }
 
-    /** Which source actually supplies [metric]'s series under the current mode and priority. */
-    suspend fun sourceFor(metric: Metric, system: UnitSystem = UnitSystem.METRIC): ValueSource = when {
-        garminOnlyMode() -> ValueSource.GARMIN_API
-        !mirrored() -> ValueSource.HEALTH_CONNECT
-        metric.garminOnly -> ValueSource.GARMIN_API
-        else -> when (metric.kind) {
-            MetricKind.DAILY_TOTAL ->
-                if (runCatching { series(metric, 2, system) }.getOrDefault(emptyList()).isEmpty())
-                    ValueSource.GARMIN_API else ValueSource.HEALTH_CONNECT
-            MetricKind.LATEST ->
-                if (runCatching { readLocalDetail(metric, system) }.getOrNull()?.headline != "-")
-                    ValueSource.HEALTH_CONNECT else ValueSource.GARMIN_API
+    /**
+     * Whether the phone source should supply [metric]. It never wins a metric the phone cannot
+     * measure, and only wins steps when enabled, usable and earlier in the user's order than the
+     * source that currently has data. With no other source data it is always the fallback.
+     */
+    private suspend fun nativeWins(metric: Metric, current: ValueSource?): Boolean {
+        if (metric != Metric.STEPS || !nativeReady()) return false
+        val summary = native?.summary() ?: return false
+        if (!summary.hasData) return false
+        val order = sourcePrefs?.state?.first()?.order.orEmpty()
+        fun indexOf(id: String): Int = order.indexOf(id).let { if (it < 0) Int.MAX_VALUE else it }
+        val nativeIndex = indexOf(SOURCE_ID_NATIVE)
+        if (nativeIndex == Int.MAX_VALUE) return false
+        val currentIndex = when (current) {
+            ValueSource.HEALTH_CONNECT ->
+                if (sourcePrefs?.state?.first()?.hcEnabled == true) indexOf(SOURCE_ID_HC) else Int.MAX_VALUE
+            ValueSource.GARMIN_API -> garminRegions().map { indexOf(it.id) }.minOrNull() ?: Int.MAX_VALUE
+            else -> Int.MAX_VALUE
         }
+        return nativeIndex < currentIndex || currentIndex == Int.MAX_VALUE
+    }
+
+    /** Replaces the steps tile with the phone value when the phone source wins the priority. */
+    private suspend fun applyNativeSteps(
+        input: List<MetricSummary>,
+        system: UnitSystem,
+    ): List<MetricSummary> {
+        val index = input.indexOfFirst { it.metric == Metric.STEPS }
+        if (index < 0) return input
+        // Normal path: the phone source outranks the current one and actually has a reading.
+        if (nativeWins(Metric.STEPS, input[index].source)) {
+            val phone = native?.summary(system) ?: return input
+            return input.toMutableList().also { it[index] = phone }
+        }
+        // Phone-only setup: Health Connect was never authorized, so the steps tile would stay
+        // locked forever. When the native source is enabled it owns the tile and surfaces its
+        // own state (current count, or why it cannot count yet) instead of the HC lock.
+        if (!input[index].granted && sourcePrefs?.state?.first()?.nativeEnabled == true) {
+            val phone = native?.summary(system)
+                ?: MetricSummary(
+                    Metric.STEPS, "-", str(R.string.native_step_permission_needed),
+                    hasData = false, granted = true, system = system,
+                    source = ValueSource.NATIVE_PHONE,
+                )
+            return input.toMutableList().also { it[index] = phone }
+        }
+        return input
+    }
+
+    suspend fun sourceFor(metric: Metric, system: UnitSystem = UnitSystem.METRIC): ValueSource {
+        val selected = when {
+            garminOnlyMode() -> ValueSource.GARMIN_API
+            !mirrored() -> ValueSource.HEALTH_CONNECT
+            metric.garminOnly -> ValueSource.GARMIN_API
+            else -> when (metric.kind) {
+                MetricKind.DAILY_TOTAL ->
+                    if (runCatching { series(metric, 2, system) }.getOrDefault(emptyList()).isEmpty())
+                        ValueSource.GARMIN_API else ValueSource.HEALTH_CONNECT
+                MetricKind.LATEST ->
+                    if (runCatching { readLocalDetail(metric, system) }.getOrNull()?.headline != "-")
+                        ValueSource.HEALTH_CONNECT else ValueSource.GARMIN_API
+            }
+        }
+        return if (nativeWins(metric, selected)) ValueSource.NATIVE_PHONE else selected
     }
 
     // ---- Dashboard -----------------------------------------------------------------------------
 
     suspend fun readDashboard(system: UnitSystem = UnitSystem.METRIC): List<MetricSummary> {
-        if (garminOnlyMode()) return garminMergedDashboard(system)
+        if (garminOnlyMode()) return applyNativeSteps(garminMergedDashboard(system), system)
         val local = readLocalDashboard(system)
-        if (!mirrored()) return local
+        if (!mirrored()) return applyNativeSteps(local, system)
         // Mirrored mode: fill any metric the local source could not supply with the Garmin value.
         // Which source wins when BOTH have data follows the user's source priority order.
         val preferGarmin = sourcePrefs!!.state.first().garminBeforeHc
         val remote = garminMergedDashboard(system).associateBy { it.metric }
-        return local.map { l ->
+        val merged = local.map { l ->
             val g = remote[l.metric]
             when {
                 g != null && g.hasData && l.hasData -> if (preferGarmin) g else l
@@ -206,12 +265,14 @@ class HealthConnectManager(
                 else -> l
             }
         }
+        return applyNativeSteps(merged, system)
     }
 
     /** Reads summary for a single metric without reading the full dashboard (used e.g. by QS tiles). */
     suspend fun readSingleMetric(metric: Metric, system: UnitSystem = UnitSystem.METRIC): MetricSummary? {
         if (garminOnlyMode()) {
-            return garminMergedDashboard(system).firstOrNull { it.metric == metric }
+            val remote = garminMergedDashboard(system).firstOrNull { it.metric == metric }
+            return if (nativeWins(metric, remote?.source)) native?.summary(system) ?: remote else remote
         }
         val granted = runCatching { grantedPermissions() }.getOrDefault(emptySet())
         val hasLocal = granted.contains(permissionFor(metric))
@@ -225,11 +286,24 @@ class HealthConnectManager(
             garminMergedDashboard(system).firstOrNull { it.metric == metric }
         } else null
 
-        return when {
+        val selected = when {
             remote != null && remote.hasData && local?.hasData == true -> if (preferGarmin) remote else local
             remote != null && remote.hasData -> remote
             else -> local
         }
+        val fallback = if (nativeWins(metric, selected?.source)) native?.summary(system) ?: selected else selected
+        if (fallback !== selected) return fallback
+        // Phone-only setup: keep the steps tile out of the HC-locked state (see applyNativeSteps).
+        if (metric == Metric.STEPS && selected?.granted == false &&
+            sourcePrefs?.state?.first()?.nativeEnabled == true
+        ) {
+            return native?.summary(system) ?: MetricSummary(
+                Metric.STEPS, "-", str(R.string.native_step_permission_needed),
+                hasData = false, granted = true, system = system,
+                source = ValueSource.NATIVE_PHONE,
+            )
+        }
+        return selected
     }
 
     private suspend fun readLocalDashboard(system: UnitSystem): List<MetricSummary> = coroutineScope {
@@ -339,16 +413,33 @@ class HealthConnectManager(
     // ---- Detail --------------------------------------------------------------------------------
 
     suspend fun readDetail(metric: Metric, system: UnitSystem = UnitSystem.METRIC): MetricDetail {
-        if (garminOnlyMode()) return garminMergedDetail(metric, system)
-            ?: MetricDetail(metric, "-", str(R.string.no_data_recorded), emptyList(), system = system)
-        val local = readLocalDetail(metric, system)
-        if (!mirrored()) return local
-        // Prefer whichever source actually has a headline, honouring the priority order.
-        if (local.headline == "-" || sourcePrefs!!.state.first().garminBeforeHc) {
-            val remote = garminMergedDetail(metric, system)
-            if (remote != null) return remote
+        val selected = when {
+            garminOnlyMode() -> garminMergedDetail(metric, system)
+                ?: MetricDetail(metric, "-", str(R.string.no_data_recorded), emptyList(), system = system)
+            else -> {
+                val local = readLocalDetail(metric, system)
+                if (!mirrored()) local
+                else {
+                    // Prefer whichever source actually has a headline, honouring the priority order.
+                    if (local.headline == "-" || sourcePrefs!!.state.first().garminBeforeHc) {
+                        garminMergedDetail(metric, system) ?: local
+                    } else local
+                }
+            }
         }
-        return local
+        if (nativeWins(metric, selected.source)) return native?.detail(system) ?: selected
+        // Phone-only setup: the native source answers for steps even before its first sample
+        // lands, so the detail page explains itself instead of showing an HC read failure.
+        if (metric == Metric.STEPS && selected.source != ValueSource.NATIVE_PHONE &&
+            sourcePrefs?.state?.first()?.nativeEnabled == true &&
+            permissionFor(Metric.STEPS) !in runCatching { grantedPermissions() }.getOrDefault(emptySet())
+        ) {
+            return native?.detail(system) ?: MetricDetail(
+                metric, "-", str(R.string.native_step_permission_needed), emptyList(),
+                system = system, source = ValueSource.NATIVE_PHONE,
+            )
+        }
+        return selected
     }
 
     private suspend fun readLocalDetail(metric: Metric, system: UnitSystem): MetricDetail {
@@ -456,6 +547,9 @@ class HealthConnectManager(
         days: Int,
         system: UnitSystem = UnitSystem.METRIC,
     ): List<SeriesPoint> {
+        if (metric == Metric.STEPS && sourceFor(metric, system) == ValueSource.NATIVE_PHONE) {
+            return native?.series(days, system).orEmpty()
+        }
         if (garminOnlyMode()) {
             for (region in garminRegions()) {
                 val pts = runCatching { garmin!!.readDailySeries(metric, days, system, region) }.getOrDefault(emptyList())
@@ -481,26 +575,31 @@ class HealthConnectManager(
         metric: Metric,
         days: Int,
         system: UnitSystem = UnitSystem.METRIC,
-    ): List<SeriesPoint> = when (metric) {
-        Metric.HEART_RATE ->
-            read(HeartRateRecord::class, daysAgoStart(minOf(days, 30)), Instant.now())
-                .filterIsInstance<HeartRateRecord>()
-                .flatMap { it.samples }
-                .sortedBy { it.time }
-                .map { SeriesPoint(it.time, it.beatsPerMinute.toFloat(), timeFmt.format(it.time.atZone(zone))) }
-        Metric.BLOOD_PRESSURE ->
-            read(BloodPressureRecord::class, daysAgoStart(days), Instant.now())
-                .filterIsInstance<BloodPressureRecord>()
-                .sortedBy { it.time }
-                .map {
-                    SeriesPoint(
-                        it.time,
-                        it.systolic.inMillimetersOfMercury.toFloat(),
-                        dayFmt.format(it.time.atZone(zone)),
-                        it.diastolic.inMillimetersOfMercury.toFloat(),
-                    )
-                }
-        else -> series(metric, days, system)
+    ): List<SeriesPoint> {
+        if (metric == Metric.STEPS && sourceFor(metric, system) == ValueSource.NATIVE_PHONE) {
+            return native?.series(days, system).orEmpty()
+        }
+        return when (metric) {
+            Metric.HEART_RATE ->
+                read(HeartRateRecord::class, daysAgoStart(minOf(days, 30)), Instant.now())
+                    .filterIsInstance<HeartRateRecord>()
+                    .flatMap { it.samples }
+                    .sortedBy { it.time }
+                    .map { SeriesPoint(it.time, it.beatsPerMinute.toFloat(), timeFmt.format(it.time.atZone(zone))) }
+            Metric.BLOOD_PRESSURE ->
+                read(BloodPressureRecord::class, daysAgoStart(days), Instant.now())
+                    .filterIsInstance<BloodPressureRecord>()
+                    .sortedBy { it.time }
+                    .map {
+                        SeriesPoint(
+                            it.time,
+                            it.systolic.inMillimetersOfMercury.toFloat(),
+                            dayFmt.format(it.time.atZone(zone)),
+                            it.diastolic.inMillimetersOfMercury.toFloat(),
+                        )
+                    }
+            else -> series(metric, days, system)
+        }
     }
 
     // ---- Series builders -----------------------------------------------------------------------

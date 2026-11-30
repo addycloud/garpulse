@@ -70,7 +70,7 @@ fun OnboardingScreen(onConnect: () -> Unit, showSkip: Boolean = false, onSkip: (
         if (showSkip) {
             Spacer(Modifier.height(4.dp))
             TextButton(onClick = onSkip) {
-                Text(stringResource(R.string.onboarding_skip_to_garmin))
+                Text(stringResource(R.string.onboarding_skip))
             }
         }
     }
@@ -101,7 +101,7 @@ fun UnavailableScreen(onInstall: () -> Unit, onSkip: () -> Unit = {}) {
         }
         Spacer(Modifier.height(4.dp))
         TextButton(onClick = onSkip) {
-            Text(stringResource(R.string.onboarding_skip_to_garmin))
+            Text(stringResource(R.string.onboarding_skip))
         }
     }
 }

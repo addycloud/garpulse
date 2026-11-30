@@ -6,7 +6,7 @@
 
 Android 健康数据桌面小组件应用（Kotlin + Jetpack Compose + Glance）。
 - applicationId `dev.easonhuang.garpulse`，minSdk 28 / targetSdk 36
-- 数据源：Health Connect + 佳明 Personal API（国际区/国区，可分别启用并排序，HC 默认最低优先级）
+- 数据源：Health Connect + 佳明 Personal API（国际区/国区）+ 可选本机计步传感器；三者分别启用并按 order 排序，手机源默认最低
 - 多语言（en / zh-rCN），所有新增 UI 字符串必须两处同步加
 - 文档注释全英文，代码风格与现有文件保持一致
 
@@ -42,6 +42,7 @@ apksigner.bat verify aligned.apk
 ## 当前状态（2026-11-30）
 
 - 最新正式 release：**v1.2.16**（tag v1.2.16，versionCode 19，5,304,002B，SHA256 `4fddbc65e28178ee1765b6e0218c95b22abea61b9b23796323611470f002ec98`；GitHub release 463208790 / asset 812198236，Gitee release 1387985 / attach 3909524），v1+v2+v3 签名（debug.keystore），双端下载均回读一致
+- 工作区未发布改动：v1.2.17（versionCode 20）新增独立「本机传感器」数据源（仅步数），默认关闭、排在最低优先级；需要 ACTIVITY_RECOGNITION + health 前台服务常驻通知
 - 测试用预发布：**v1.2.11-dev**（debug，15,205,490B，SHA256 b62e2141…；GitHub release 457588435 / Gitee release 1365273）
 - v1.2.12–v1.2.16：桌面小组件新增「每日名画」—— Chicago / Met / Cleveland / Harvard / Smithsonian / 自定义源，刷新频率可配，裁剪/完整/虚化三种显示与模糊度、底部画名条开关、全屏缩放查看 + 保存到相册；修复 Met v1.1 接口、Chicago 图片下载补 AIC-User-Agent、失败原因细分和 Key 申请链接、FIT 透明背景
 - v1.2.8 修复：密钥空输入不再静默（原“保存无任何反应”根因）、key 草稿 rememberSaveable、setApiKey 事务内回读长度并在 UI 校验、持久化 key_op_log（区内小字显示最近操作 + 诊断导出含 datastore 文件清单）、设置→重置数据源配置（resetAll）、garminIntent 维持 Garmin 模式
@@ -72,7 +73,7 @@ apksigner.bat verify aligned.apk
 ## 关键文件索引
 
 - 设置页（数据源/更新/显示/导出）：`ui/settings/SettingsScreen.kt`
-- 数据源偏好：`data/MetricSourcePreferences.kt`；佳明 API：`data/GarminPersonalApi.kt`（GarminRegion GLOBAL/CN）
+- 数据源偏好：`data/MetricSourcePreferences.kt`；佳明 API：`data/GarminPersonalApi.kt`（GarminRegion GLOBAL/CN）；本机计步：`data/NativeStepRepository.kt` + `data/NativeStepService.kt` + `data/NativeStepBootReceiver.kt`
 - 数据路由：`data/HealthConnectManager.kt`、`data/GarminMetricRepository.kt`
 - 小组件核心：`widget/ConfigurableWidget.kt`（渲染+refreshData）、`UniversalWidget.kt`（pin 兜底）、`WidgetPinCallback.kt`、`WidgetDraftStore.kt`、`WidgetUpdateScheduler.kt`（间隔+定点）
 - 配置编辑器：`widget/MetricWidgetConfigActivity.kt`

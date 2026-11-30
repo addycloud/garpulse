@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -92,7 +91,7 @@ fun MetricCard(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = if (locked) Icons.Rounded.Lock else summary.metric.icon,
+                                imageVector = summary.metric.icon,
                                 contentDescription = null,
                                 tint = accent,
                                 modifier = Modifier.size(22.dp),
@@ -116,7 +115,7 @@ fun MetricCard(
                             Spacer(Modifier.height(2.dp))
                             Row(verticalAlignment = Alignment.Bottom) {
                                 BasicText(
-                                    text = if (locked) stringResource(R.string.card_locked) else summary.value,
+                                    text = if (locked) "-" else summary.value,
                                     style = MaterialTheme.typography.headlineMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -159,7 +158,7 @@ fun MetricCard(
                         } else if (!summary.caption.isNullOrBlank()) {
                             Spacer(Modifier.width(12.dp))
                             Text(
-                                text = if (locked) stringResource(R.string.card_tap_to_grant) else summary.caption,
+                                text = if (locked) stringResource(R.string.no_data) else summary.caption,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
@@ -217,7 +216,7 @@ fun MetricCard(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = if (locked) Icons.Rounded.Lock else summary.metric.icon,
+                                    imageVector = summary.metric.icon,
                                     contentDescription = null,
                                     tint = accent,
                                     modifier = Modifier.size(iconSize * 0.58f),
@@ -247,7 +246,7 @@ fun MetricCard(
                         Spacer(Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
                             BasicText(
-                                text = if (locked) stringResource(R.string.card_locked) else summary.value,
+                                text = if (locked) "-" else summary.value,
                                 style = MaterialTheme.typography.headlineMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -297,7 +296,7 @@ fun MetricCard(
                                 }
                             } else {
                                 Text(
-                                    text = if (locked) stringResource(R.string.card_tap_to_grant) else (summary.caption ?: ""),
+                                    text = if (locked) stringResource(R.string.no_data) else (summary.caption ?: ""),
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

@@ -11,6 +11,13 @@
     <!-- Only used when the user opts in to the Garmin Personal API data source. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Opt-in phone-sensor source: a health-type foreground service keeps the hardware
+         step counter registered, which is required for it to count steps at all. -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- Health Connect read permissions -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
@@ -342,6 +349,21 @@
         <receiver
             android:name=".widget.WidgetPinCallback"
             android:exported="false" />
+
+        <!-- Keeps the phone's hardware step counter registered while the opt-in source is on. -->
+        <service
+            android:name=".data.NativeStepService"
+            android:exported="false"
+            android:foregroundServiceType="health" />
+
+        <receiver
+            android:name=".data.NativeStepBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Quick Settings tiles (shade controls, like Wi-Fi / Bluetooth) -->
         <service

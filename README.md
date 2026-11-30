@@ -28,10 +28,10 @@ A private, **read-only** health metrics widget app for Android. GarPulse reads y
 ## Download
 
 **GitHub Releases** — <https://github.com/addycloud/garpulse/releases/latest>
-Direct APK: `https://github.com/addycloud/garpulse/releases/download/v1.2.16/garpulse-v1.2.16.apk`
+Direct APK: `https://github.com/addycloud/garpulse/releases/download/v1.2.17/garpulse-v1.2.17.apk`
 
 **Gitee Releases (mirror)** — <https://gitee.com/addycloud/GarPulse/releases/latest>
-Direct APK: `https://gitee.com/addycloud/GarPulse/releases/download/v1.2.16/garpulse-v1.2.16.apk`
+Direct APK: `https://gitee.com/addycloud/GarPulse/releases/download/v1.2.17/garpulse-v1.2.17.apk`
 
 Testing channel (debug build, may be ahead of the release): `https://github.com/addycloud/garpulse/releases/tag/v1.2.11-dev`
 Debug builds from every commit are available as [GitHub Actions artifacts](https://github.com/addycloud/garpulse/actions) (`garpulse-debug-apk`, requires a GitHub login). Source code is mirrored on Gitee: <https://gitee.com/addycloud/GarPulse>
@@ -43,6 +43,7 @@ Debug builds from every commit are available as [GitHub Actions artifacts](https
 | Health Connect | Android 14+ built-in, installable on 9+ | Reads data synced by your phone/wearables |
 | Garmin (Global) | [Personal API key](https://connectus.garmin.com/modern/settings/personalApiToken) | Direct, key stays on device |
 | Garmin (China) | [Personal API key](https://connect.garmin.cn/app/settings/personalApiToken) | Direct, key stays on device |
+| Phone sensor | Activity recognition permission, persistent notification | Counts steps on this phone only, as a fallback source |
 
 All sources are off-by-default switches except Health Connect; reorder them to set the priority. Keys are never echoed back and disabling a source keeps its key.
 
@@ -99,10 +100,10 @@ Release builds need signing configuration (`keystore.properties` or CI secrets);
 ## 下载
 
 **Gitee 版本发布** —— <https://gitee.com/addycloud/GarPulse/releases/latest>
-APK 直链：`https://gitee.com/addycloud/GarPulse/releases/download/v1.2.16/garpulse-v1.2.16.apk`
+APK 直链：`https://gitee.com/addycloud/GarPulse/releases/download/v1.2.17/garpulse-v1.2.17.apk`
 
 **GitHub 版本发布（镜像）** —— <https://github.com/addycloud/garpulse/releases/latest>
-APK 直链：`https://github.com/addycloud/garpulse/releases/download/v1.2.16/garpulse-v1.2.16.apk`
+APK 直链：`https://github.com/addycloud/garpulse/releases/download/v1.2.17/garpulse-v1.2.17.apk`
 
 测试版（debug，可能比正式版更新）：`https://gitee.com/addycloud/GarPulse/releases/tag/v1.2.11-dev`
 每次提交的 debug 包可在 [GitHub Actions](https://github.com/addycloud/garpulse/actions) 的 Artifacts 中下载（`garpulse-debug-apk`，需登录 GitHub）。源码仓库地址：<https://gitee.com/addycloud/GarPulse>
@@ -114,6 +115,7 @@ APK 直链：`https://github.com/addycloud/garpulse/releases/download/v1.2.16/ga
 | 健康同步（Health Connect） | Android 14+ 内置，9+ 可安装 | 读取手机/穿戴设备同步的数据 |
 | 佳明国际区 | [个人 API 密钥](https://connectus.garmin.com/modern/settings/personalApiToken) | 直连，密钥保存在本机 |
 | 佳明国区 | [个人 API 密钥](https://connect.garmin.cn/app/settings/personalApiToken) | 直连，密钥保存在本机 |
+| 本机传感器（手机） | 身体活动权限，常驻通知 | 仅统计这台手机走过的步数，作为兜底来源 |
 
 除健康同步默认开启外，其余来源均为默认关闭；上下移动即可调整优先级。密钥不会再次显示，关闭来源也不会丢失已保存的密钥。
 

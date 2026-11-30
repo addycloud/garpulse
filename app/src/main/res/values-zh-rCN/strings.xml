@@ -113,6 +113,7 @@
     <string name="onboarding_hc_needed_body">GarPulse 通过 Health Connect 读取数据。请安装或更新后继续。</string>
     <string name="onboarding_get_hc">获取 Health Connect</string>
     <string name="onboarding_skip_to_garmin">跳过，仅使用佳明 API</string>
+    <string name="onboarding_skip">跳过</string>
 
     <!-- 仪表盘 -->
     <string name="dashboard_customize">自定义仪表盘</string>
@@ -436,6 +437,16 @@
     <string name="source_garmin_api">佳明个人 API</string>
     <string name="source_short_health_connect">健康同步</string>
     <string name="source_short_garmin">佳明</string>
+    <string name="source_native_phone">本机传感器（手机）</string>
+    <string name="source_short_native_phone">本机</string>
+    <string name="settings_native_steps_summary">仅统计这台手机走过的步数，需要常驻通知。</string>
+    <string name="native_step_notification_title">正在记录本机步数</string>
+    <string name="native_step_notification_text">GarPulse 正在读取本机计步器。</string>
+    <string name="native_step_channel_name">本机计步</string>
+    <string name="native_step_permission_needed">请允许“身体活动”权限以使用本机步数。</string>
+    <string name="native_step_permission_denied">未获得身体活动权限，无法使用本机步数。</string>
+    <string name="native_step_sensor_missing">这台手机没有计步传感器。</string>
+    <string name="native_step_source_caption">本机传感器记录</string>
     <string name="source_health_connect_desc">仅从健康同步读取数据</string>
     <string name="source_auto_desc">同时读取两个来源 — 每张卡片显示有数据的那个来源，并用颜色标签区分</string>
     <string name="source_garmin_api_desc">仅通过你的佳明密钥读取</string>
@@ -573,6 +584,7 @@
         <item>自动：读取 Health Connect 聚合数据，包含其他应用同步进来的数据。</item>
         <item>佳明 API：需填写个人 API 密钥；双来源时由优先级决定采用谁的数据。</item>
         <item>卡片上的来源标记会显示数值是否来自佳明。</item>
+        <item>本机传感器只统计这台手机的步数，需要身体活动权限和常驻通知；它作为兜底来源，精度不及手表。</item>
         <item>密钥不会再次显示；留空保存表示保留原密钥。</item>
     </string-array>
     <string-array name="help_widget_updates">

@@ -12,13 +12,15 @@ import java.time.Instant
 enum class ValueSource(val labelRes: Int, val shortRes: Int) {
     HEALTH_CONNECT(R.string.source_health_connect, R.string.source_short_health_connect),
     GARMIN_API(R.string.source_garmin_api, R.string.source_short_garmin),
+    NATIVE_PHONE(R.string.source_native_phone, R.string.source_short_native_phone),
     ;
 
-    /** Brand token for the source badge: teal = synced Health Connect, Garmin blue = API. */
+    /** Brand token for the source badge: teal = HC, Garmin blue = API, amber = phone sensor. */
     val badgeColor: Color
         get() = when (this) {
             HEALTH_CONNECT -> Color(0xFF2BB79C)
             GARMIN_API -> Color(0xFF1B8FD6)
+            NATIVE_PHONE -> Color(0xFFE6931E)
         }
 }
 

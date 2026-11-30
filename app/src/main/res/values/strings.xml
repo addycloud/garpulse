@@ -115,6 +115,7 @@
     <string name="onboarding_hc_needed_body">GarPulse reads your data through Health Connect. Please install or update it to continue.</string>
     <string name="onboarding_get_hc">Get Health Connect</string>
     <string name="onboarding_skip_to_garmin">Skip — use Garmin API only</string>
+    <string name="onboarding_skip">Skip</string>
 
     <!-- Dashboard -->
     <string name="dashboard_customize">Customize dashboard</string>
@@ -448,6 +449,16 @@
     <string name="source_garmin_api">Garmin Personal API</string>
     <string name="source_short_health_connect">HC</string>
     <string name="source_short_garmin">Garmin</string>
+    <string name="source_native_phone">Phone sensors (this device)</string>
+    <string name="source_short_native_phone">Phone</string>
+    <string name="settings_native_steps_summary">Steps counted by this phone only; needs a persistent notification.</string>
+    <string name="native_step_notification_title">Counting phone steps</string>
+    <string name="native_step_notification_text">GarPulse is reading the step counter on this phone.</string>
+    <string name="native_step_channel_name">Phone step counting</string>
+    <string name="native_step_permission_needed">Allow activity recognition to use phone steps.</string>
+    <string name="native_step_permission_denied">Activity recognition permission was not granted.</string>
+    <string name="native_step_sensor_missing">This phone has no step counter sensor.</string>
+    <string name="native_step_source_caption">Counted on this phone</string>
     <string name="source_health_connect_desc">Read only from Health Connect</string>
     <string name="source_auto_desc">Read from both at once — each tile shows whichever source has data, labelled by colour</string>
     <string name="source_garmin_api_desc">Read only from your Garmin Personal API key</string>
@@ -585,6 +596,7 @@
         <item>Automatic reads aggregated Health Connect data, including data synced by other apps.</item>
         <item>Garmin API needs a personal API key; priority decides which source wins when both exist.</item>
         <item>The source badge on each card shows whether Garmin supplied the value.</item>
+        <item>Phone sensors counts steps on this device only. It needs activity recognition permission and a persistent notification, and is a fallback rather than a watch-grade source.</item>
         <item>Your key is never shown again; leaving the field blank keeps the saved key.</item>
     </string-array>
     <string-array name="help_widget_updates">

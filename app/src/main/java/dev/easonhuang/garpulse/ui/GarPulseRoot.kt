@@ -75,14 +75,14 @@ fun GarPulseRoot(
     val context = LocalContext.current
     val app = context.applicationContext as GarPulseApp
     val sourceState by app.metricSource.state.collectAsStateWithLifecycle(initialValue = null)
-    // With a configured Garmin key the app is usable without Health Connect installed — in both
-    // Garmin-only and mirrored (both sources) modes.
-    // Sticky for the session: once the app has entered with a Garmin source, toggling a region
+    // With a configured Garmin key OR the phone-step source enabled the app is usable without
+    // Health Connect — in Garmin-only, native-only and mirrored modes alike.
+    // Sticky for the session: once the app has entered with such a source, toggling it
     // on/off must not flip this back and tear MainNav down (that reset the nav to the home tab).
-    var garminMode by remember { mutableStateOf(sourceState?.anyGarmin == true) }
+    var nonHcMode by remember { mutableStateOf(sourceState?.anyGarmin == true || sourceState?.nativeActive == true) }
     // Also treat an enabled-but-keyless region as Garmin mode: while the user clears and re-enters
     // a key the app must not fall back to the Health Connect gate / onboarding.
-    if (sourceState?.anyGarmin == true || sourceState?.garminIntent == true) garminMode = true
+    if (sourceState?.anyGarmin == true || sourceState?.garminIntent == true || sourceState?.nativeActive == true) nonHcMode = true
 
     // Garmin-only users can dismiss the Health Connect gate and enter the app without it;
     // they configure their API key under 设置 → 数据来源.
@@ -187,7 +187,7 @@ fun GarPulseRoot(
         )
     }
     when {
-        garminMode -> main()
+        nonHcMode -> main()
         !manager.isAvailable && !gateDismissed -> UnavailableScreen(
             onInstall = {
                 runCatching {
@@ -202,8 +202,9 @@ fun GarPulseRoot(
         granted == null || inSetup -> LoadingScreen()
         !hasData && !skipOnboarding -> OnboardingScreen(
             onConnect = ::startSetup,
-            // HC missing and the gate was dismissed → let Garmin-only users skip onboarding too.
-            showSkip = !manager.isAvailable && gateDismissed,
+            // Skipping must always be possible: the user may prefer Garmin or the phone-step
+            // source only, and both are configured inside the app (设置 → 数据来源).
+            showSkip = true,
             onSkip = { skipOnboarding = true },
         )
         else -> main()
