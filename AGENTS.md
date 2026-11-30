@@ -36,20 +36,21 @@ apksigner.bat verify aligned.apk
 - **不自动发布 release**：CI（ci.yml）每次 push 只产出 debug artifact；release.yml 为手动触发（workflow_dispatch）；gitee-mirror.yml 只镜像代码不发 release。
 - 正式 release 必须等用户明确说"发布/推送 release"才做。
 - 上传到 GitHub 的 APK 必须**回读比对 SHA-256**（曾发生上传截断导致三星装不上）。`browser_download_url` 有 CDN 缓存，校验要走 asset API 直链（`assets[0].url` + `Accept: application/octet-stream`）。
-- GitHub API 用 fine-grained PAT：`C:\Users\Administrator\.workbuddy\github-pat.txt`（仅 garpulse 仓库，缺 Secrets 权限 → repo secret 无法经 API 写入）。
+- GitHub API 用 PAT：**优先** `C:\Users\Administrator\.workbuddy\github-pat-full.txt`（2026-11-30 实测 `/user` 200，release/asset 均可用）；`github-pat.txt` 同日实测 401 失效，勿再用。fine-grained PAT 缺 Secrets 权限 → repo secret 无法经 API 写入。
 - Gitee 仓库 https://gitee.com/addycloud/GarPulse，需 repo secret `GITEE_TOKEN`（待用户配置）。
 
-## 当前状态（2026-11-25）
+## 当前状态（2026-11-30）
 
-- 最新正式 release：**v1.2.11**（tag v1.2.11，5,209,738B，SHA256 c5f7f76e…；GitHub release 457597319 / Gitee release 1365330），v1+v2+v3 签名（debug.keystore）
+- 最新正式 release：**v1.2.16**（tag v1.2.16，versionCode 19，5,304,002B，SHA256 `4fddbc65e28178ee1765b6e0218c95b22abea61b9b23796323611470f002ec98`；GitHub release 463208790 / asset 812198236，Gitee release 1387985 / attach 3909524），v1+v2+v3 签名（debug.keystore），双端下载均回读一致
 - 测试用预发布：**v1.2.11-dev**（debug，15,205,490B，SHA256 b62e2141…；GitHub release 457588435 / Gitee release 1365273）
+- v1.2.12–v1.2.16：桌面小组件新增「每日名画」—— Chicago / Met / Cleveland / Harvard / Smithsonian / 自定义源，刷新频率可配，裁剪/完整/虚化三种显示与模糊度、底部画名条开关、全屏缩放查看 + 保存到相册；修复 Met v1.1 接口、Chicago 图片下载补 AIC-User-Agent、失败原因细分和 Key 申请链接、FIT 透明背景
 - v1.2.8 修复：密钥空输入不再静默（原“保存无任何反应”根因）、key 草稿 rememberSaveable、setApiKey 事务内回读长度并在 UI 校验、持久化 key_op_log（区内小字显示最近操作 + 诊断导出含 datastore 文件清单）、设置→重置数据源配置（resetAll）、garminIntent 维持 Garmin 模式
 - v1.2.8 追加：设置→关于→获取最新安装包（正式版/测试版随时可下，双镜像择优）；检查更新/立即同步/区域开关/刷新间隔/定点时间全部有 snackbar 反馈；AppUpdateChecker 的 -dev 通道 GitHub+Gitee 都支持
 - v1.2.10：检查只查版本、弹窗立即出现、按版本号取最新（Gitee 列表顺序不可信）
 - v1.2.11：**应用内不做下载/安装**。弹窗只给两个动作——用系统下载器（DownloadManager，进度在通知栏、点通知即安装）/ 复制链接（弹窗里 URL 可长按选择复制）；已移除自建下载、FileProvider、file_paths.xml、REQUEST_INSTALL_PACKAGES。别再往包里加自建安装逻辑
 - 版本选择按 versionKey 取最大，**不要依赖 /releases 返回顺序**（Gitee 列表是旧→新，曾会拿到老包）
 - 排障抓手：设置→关于→导出诊断日志；「最近操作：」小字；key op log 无 "save ... pressed" 行 = 点击未进 saveKey
-- 待办：GITEE_TOKEN secret；正式 v1.2.8 待用户验收后发布（用户明确说“发布”才发）
+- 待办：GitHub repo secret `GITEE_TOKEN`（fine-grained PAT 缺 Secrets 权限，API 写入 403；需网页手动配置）；真机确认 Chicago 源补头后是否出画
 
 ## 高频踩坑（历史已修，勿重蹈）
 
