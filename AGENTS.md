@@ -41,9 +41,8 @@ apksigner.bat verify aligned.apk
 
 ## 当前状态（2026-11-30）
 
-- 最新正式 release：**v1.2.16**（tag v1.2.16，versionCode 19，5,304,002B，SHA256 `4fddbc65e28178ee1765b6e0218c95b22abea61b9b23796323611470f002ec98`；GitHub release 463208790 / asset 812198236，Gitee release 1387985 / attach 3909524），v1+v2+v3 签名（debug.keystore），双端下载均回读一致
-- 工作区未发布改动：v1.2.17（versionCode 20）新增独立「本机传感器」数据源（仅步数），默认关闭、排在最低优先级；需要 ACTIVITY_RECOGNITION + health 前台服务常驻通知
-- 测试用预发布：**v1.2.11-dev**（debug，15,205,490B，SHA256 b62e2141…；GitHub release 457588435 / Gitee release 1365273）
+- 最新正式 release：**v1.2.17**（tag v1.2.17，versionCode 20，5,324,538B，SHA256 `cd3bde4784663abeb57b09dd4324e621aed0bf91a5476bd9b977953939db5f90`；GitHub release 463324332 / asset 812543133，Gitee release 1388375 / attach 3910721），v1+v2+v3 签名（debug.keystore），双端下载均回读一致
+- v1.2.17 内容：新增独立「本机传感器（手机）」数据源（仅步数，TYPE_STEP_COUNTER，health FGS 常驻，默认关闭最低优先级）；首启不授权 HC 可跳过（跳过按钮为通用「跳过」文案）；仅本机源时步数卡不再显示锁定（显示本机数据或权限提示）；未授权指标卡统一显示「暂无数据」而非「已锁定」（MetricCard 移除 Lock 图标/card_locked/card_tap_to_grant 引用）
 - v1.2.12–v1.2.16：桌面小组件新增「每日名画」—— Chicago / Met / Cleveland / Harvard / Smithsonian / 自定义源，刷新频率可配，裁剪/完整/虚化三种显示与模糊度、底部画名条开关、全屏缩放查看 + 保存到相册；修复 Met v1.1 接口、Chicago 图片下载补 AIC-User-Agent、失败原因细分和 Key 申请链接、FIT 透明背景
 - v1.2.8 修复：密钥空输入不再静默（原“保存无任何反应”根因）、key 草稿 rememberSaveable、setApiKey 事务内回读长度并在 UI 校验、持久化 key_op_log（区内小字显示最近操作 + 诊断导出含 datastore 文件清单）、设置→重置数据源配置（resetAll）、garminIntent 维持 Garmin 模式
 - v1.2.8 追加：设置→关于→获取最新安装包（正式版/测试版随时可下，双镜像择优）；检查更新/立即同步/区域开关/刷新间隔/定点时间全部有 snackbar 反馈；AppUpdateChecker 的 -dev 通道 GitHub+Gitee 都支持
